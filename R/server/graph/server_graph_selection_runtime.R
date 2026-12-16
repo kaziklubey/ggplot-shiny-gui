@@ -48,7 +48,25 @@
       }
       diag_log("EDITOR-ACTIVATION-COMMIT-PREVIOUS", paste0("source=", source), id = owner)
     }
-    generation <- editor_activation_supersede(source, id)
+    if (identical(source, "project-load-state-first")) {
+      # Project replacement already superseded the previous Editor owner and
+      # reserved a new generation before restoring the canonical Registry.
+      # Reuse that generation for the selected Graph's replay. Advancing it a
+      # second time here can leave the browser on the replacement generation
+      # while replay/Project display require the next generation.
+      preclaimed <- isTRUE(isolate(project_load_locked())) &&
+        identical(as.character(isolate(graph_single_editor_mode()) %||% ""), "IDLE") &&
+        !isTRUE(isolate(graph_single_editor_loading())) && !nzchar(owner)
+      generation <- as.integer(isolate(graph_single_editor_generation()) %||% 0L)
+      if (!isTRUE(preclaimed) || !is.finite(generation) || generation < 1L) {
+        diag_log("EDITOR-ACTIVATION-PRECLAIM", "invalid Project replacement owner", id = id)
+        return(invisible(FALSE))
+      }
+      diag_log("EDITOR-ACTIVATION-PRECLAIM", paste0("reuse generation=", generation,
+        " source=", source), id = id)
+    } else {
+      generation <- editor_activation_supersede(source, id)
+    }
     active_graph(id)
     diag_log("EDITOR-ACTIVATION-REQUEST", paste0("generation=", generation,
       " source=", source, " mode=", mode,

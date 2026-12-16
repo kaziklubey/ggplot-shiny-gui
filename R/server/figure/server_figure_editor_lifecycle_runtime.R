@@ -278,8 +278,7 @@ show_figure_editor_wrapper <- function(id = "") {
       diag_log("FIGURE-EDIT-INIT-TIMING", "mark=CALLSITE-BEFORE-GRAPHSERVER source=figure-single-editor", id = id)
       mod <- graph_server_runtime(
         editor_id,
-        style_clipboard = style_clipboard,
-        diag_log = function(tag, ..., id = NULL) {
+          diag_log = function(tag, ..., id = NULL) {
           owner <- as.character(isolate(figure_editing_graph()) %||% "")[1]
           diag_log(paste0("FIGURE-EDIT-", tag), ..., id = if (nzchar(owner)) owner else NULL)
         },

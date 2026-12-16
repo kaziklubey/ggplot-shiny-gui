@@ -335,8 +335,7 @@
       class = "figure-layout-reorder-card",
       div(
         class = "figure-layout-reorder-title",
-        tags$strong("Graphの並び"),
-        tags$span(class="text-muted", if (nzchar(id)) paste0("選択: ", key) else "PreviewでGraphを選択してください")
+        tags$span(class="figure-layout-reorder-selection", if (nzchar(id)) paste0("選択中: ", key) else "PreviewでGraphを選択してください")
       ),
       tags$details(
         class="figure-inline-help",

@@ -84,28 +84,8 @@
     )
   })
 
-  observeEvent(input$figure_common_open_semantic, {
-    showModal(figureSemanticWorkspaceModalUI())
-  }, ignoreInit = TRUE)
-
-  observeEvent(input$figure_common_open_library, {
-    showModal(figureSharedStyleLibraryModalUI())
-  }, ignoreInit = TRUE)
-
-  observeEvent(input$figure_common_library_new, {
-    showModal(figureSharedStyleNewModalUI())
-  }, ignoreInit = TRUE)
-
-  observeEvent(input$figure_common_library_new_cancel, {
-    showModal(figureSharedStyleLibraryModalUI())
-  }, ignoreInit = TRUE)
-
-  observeEvent(input$figure_common_semantic_open_library, {
-    showModal(figureSharedStyleLibraryModalUI())
-  }, ignoreInit = TRUE)
-
-  observeEvent(input$figure_common_library_back_semantic, {
-    showModal(figureSemanticWorkspaceModalUI())
+  observeEvent(input$figure_common_open_color_batch, {
+    showModal(figureColorBatchModalUI())
   }, ignoreInit = TRUE)
 
   observeEvent(input$figure_common_open_advanced, {
@@ -369,50 +349,34 @@
     )
   }, ignoreInit = TRUE)
 
-  figure_common_semantic_variables <- function(state) {
-    if (!is.list(state)) return(list(data = NULL, vars = character(0)))
-    d <- tryCatch(graph_snapshot_data(state), error = function(e) NULL)
-    if (!is.data.frame(d) || !ncol(d)) return(list(data = d, vars = character(0)))
-    mp <- state$mapping %||% list()
-    ap <- state$style$appearance %||% list()
-    plot_type <- state$plot$type %||% "line"
-    roles <- shared_style_mapping_roles(
-      mp, plot_type, names(d),
-      scatter_connect = ap$scatter_connect_mode %||% "none",
-      scatter_raw_shapes = isTRUE(ap$show_raw)
-    )
-    # Keep legacy X/Facet link data stored on the Graph/Figure snapshot, but
-    # do not list those unrelated timepoints as aesthetic style targets.
-    list(data = d, vars = names(roles))
-  }
-
-  figure_common_semantic_records <- reactive({
+  # Figure-only colour operation: never binds to the old Shared Style Library.
+  # List actually rendered Color/Fill levels and active combo colours.
+  figure_common_color_records <- reactive({
     ids <- figure_common_selected_ids()
     states <- figure_edit_states()
-    meta <- graph_meta()
     out <- list()
-    idx <- 0L
     for (id in ids) {
       st <- states[[id]]
       if (!is.list(st)) next
-      hit <- which(as.character(meta$id) == id)
-      graph_name <- if (length(hit)) as.character(meta$name[hit[[1]]]) else id
-      info <- figure_common_semantic_variables(st)
-      d <- info$data
-      binding <- shared_style_normalize_binding(st$style$shared_library %||% NULL)
-      if (!is.data.frame(d)) next
-      for (vn in info$vars) {
-        values <- unique(as.character(d[[vn]]))
-        values <- values[!is.na(values)]
-        for (lv in values) {
-          idx <- idx + 1L
-          out[[idx]] <- list(
-            index = idx,
-            graph_id = id,
-            graph_name = graph_name,
-            variable = vn,
-            level = lv,
-            current = as.character(binding$levels[[vn]][[lv]] %||% "")[1]
+      data <- tryCatch(graph_snapshot_data(st), error = function(e) NULL)
+      if (!is.data.frame(data) || !nrow(data)) next
+      gn <- names(figure_common_target_labels(id))[[1]]
+      specs <- list(color_style = tryCatch(graph_slot_pool_spec("color_style", st, data), error = function(e) NULL))
+      if (isTRUE((st$style$appearance %||% list())$series_style_override)) {
+        specs$series_style <- tryCatch(graph_slot_pool_spec("series_style", st, data), error = function(e) NULL)
+      }
+      # When combo override is active, show the effective combo values only.
+      if (is.list(specs$series_style) && length(specs$series_style$entries)) specs$color_style <- NULL
+      for (pool in names(specs)) {
+        sp <- specs[[pool]]
+        if (!is.list(sp) || !length(sp$entries)) next
+        variable <- as.character((st$mapping %||% list())$color %||% "")[1]
+        for (ent in sp$entries) {
+          out[[length(out) + 1L]] <- list(
+            graph_id = id, graph_name = gn, pool = pool,
+            variable = variable, key = as.character(ent$key %||% "")[1],
+            label = as.character(ent$label %||% ent$key %||% "")[1],
+            color = as.character(ent$value %||% "")[1]
           )
         }
       }
@@ -420,287 +384,60 @@
     out
   })
 
-  figure_common_group_input_id <- function(item_id, graph_id) {
-    paste0(
-      "figure_common_group_bind_",
-      shared_style_safe_id(item_id), "__", shared_style_safe_id(graph_id)
-    )
-  }
-
-  figure_common_shape_mark <- function(shape) {
-    switch(
-      as.character(shape %||% "16")[1],
-      `16` = "●", `17` = "▲", `15` = "■", `18` = "◆",
-      `3` = "+", `4` = "×", `1` = "○", `2` = "△", `0` = "□", `5` = "◇",
-      "●"
-    )
-  }
-
-  figure_common_line_mark <- function(linetype) {
-    switch(
-      as.character(linetype %||% "solid")[1],
-      solid = "━", dashed = "┅", dotted = "┈", dotdash = "┅·", longdash = "━━", twodash = "┅┅",
-      "━"
-    )
-  }
-
-  output$figure_common_semantic_bindings <- renderUI({
-    records <- figure_common_semantic_records()
-    lib <- shared_style_normalize_library(shared_style_library())
-    items <- shared_style_library_items(lib, "level")
-    ids <- figure_common_selected_ids()
-    meta <- graph_meta()
-
-    if (!length(records)) {
-      return(tags$div(class = "figure-common-empty", "選択したGraphに、まとめて揃えられる群・条件がありません。"))
-    }
-
-    if (!length(items)) {
-      return(tagList(
-        tags$div(class = "alert alert-warning", "まだ共通グループがありません。まず Expert / Normal / Control など、揃えたい名前を作成してください。"),
-        actionButton("figure_common_semantic_open_library", "共通グループを作る…", class = "btn-sm btn-primary")
-      ))
-    }
-
-    graph_labels <- stats::setNames(
-      vapply(ids, function(id) {
-        hit <- which(as.character(meta$id) == id)
-        if (length(hit)) as.character(meta$name[hit[[1]]]) else id
-      }, character(1)),
-      ids
-    )
-
-    unassigned_records <- Filter(function(rec) !nzchar(as.character(rec$current %||% "")[1]), records)
-    assigned_n <- length(records) - length(unassigned_records)
-
-    row_for_item <- function(item_id) {
-      item <- items[[item_id]]
-      tags$tr(
-        tags$th(
-          class = "figure-common-semantic-group-cell",
-          div(
-            class = "figure-common-semantic-group-title",
-            tags$span(
-              class = "figure-common-semantic-group-swatch",
-              style = paste0("background:", as.character(item$color %||% "#808080")[1], ";")
-            ),
-            tags$strong(as.character(item$display %||% item_id)[1])
-          ),
-          tags$span(
-            class = "figure-common-semantic-group-style",
-            paste(figure_common_shape_mark(item$shape), figure_common_line_mark(item$linetype))
-          )
-        ),
-        lapply(ids, function(id) {
-          graph_records <- Filter(function(rec) identical(rec$graph_id, id), records)
-          if (!length(graph_records)) return(tags$td(class = "figure-common-semantic-empty-cell", "—"))
-          choices <- stats::setNames(
-            vapply(graph_records, function(rec) as.character(rec$index), character(1)),
-            vapply(graph_records, function(rec) paste0(rec$variable, " / ", rec$level), character(1))
-          )
-          selected <- vapply(
-            Filter(function(rec) identical(as.character(rec$current %||% "")[1], item_id), graph_records),
-            function(rec) as.character(rec$index), character(1)
-          )
-          tags$td(
-            selectizeInput(
-              figure_common_group_input_id(item_id, id),
-              label = NULL,
-              choices = choices,
-              selected = selected,
-              multiple = TRUE,
-              width = "100%",
-              options = list(
-                plugins = list("remove_button"),
-                placeholder = "このGraphの対応項目を選択"
-              )
-            )
-          )
-        })
+  output$figure_common_color_rows <- renderUI({
+    recs <- figure_common_color_records()
+    if (!length(recs)) return(tags$div(class = "alert alert-info", "対象Graphに色を割り当てた条件がありません。"))
+    choice_names <- lapply(recs, function(x) {
+      tags$span(
+        tags$span(style = paste0("display:inline-block;width:15px;height:15px;vertical-align:middle;",
+          "margin-right:8px;border:1px solid #777;background:", x$color, ";")),
+        paste0(x$graph_name, " / ", x$label)
       )
-    }
-
-    unassigned_ui <- if (!length(unassigned_records)) {
-      div(class = "figure-common-unassigned-allset", "✓ すべての群・条件に対応先があります。")
-    } else {
-      by_graph <- split(unassigned_records, vapply(unassigned_records, `[[`, character(1), "graph_id"))
-      div(
-        class = "figure-common-unassigned-panel",
-        div(class = "figure-common-unassigned-title", tags$strong("まだ揃えていない項目"), tags$span("必要なものだけ上の共通グループへ割り当てます。")),
-        lapply(ids, function(id) {
-          recs <- by_graph[[id]] %||% list()
-          if (!length(recs)) return(NULL)
-          div(
-            class = "figure-common-unassigned-row",
-            tags$strong(graph_labels[[id]]),
-            div(
-              class = "figure-common-unassigned-chips",
-              lapply(recs, function(rec) tags$span(class = "figure-common-unassigned-chip", paste0(rec$variable, " / ", rec$level)))
-            )
-          )
-        })
-      )
-    }
-
-    tagList(
-      div(
-        class = "figure-common-semantic-status",
-        tags$span(paste0(length(ids), " Graph")),
-        tags$span(paste0(length(items), " 共通グループ")),
-        tags$span(class = if (length(unassigned_records)) "is-warning" else "is-ok", paste0("対応済み ", assigned_n, " / ", length(records)))
-      ),
-      tags$p(
-        class = "help-block figure-common-semantic-guide",
-        "行が共通グループ、列がGraphです。各Graphで同じ意味として扱う項目を選んでください。1つの項目は1つの共通グループにだけ割り当てられます。"
-      ),
-      div(
-        class = "figure-common-semantic-matrix-scroll",
-        tags$table(
-          class = "table table-condensed figure-common-semantic-matrix figure-common-semantic-group-matrix",
-          tags$thead(tags$tr(
-            tags$th(class = "figure-common-semantic-source-head", "共通グループ"),
-            lapply(ids, function(id) tags$th(graph_labels[[id]]))
-          )),
-          tags$tbody(lapply(names(items), row_for_item))
-        )
-      ),
-      unassigned_ui
-    )
+    })
+    checkboxGroupInput("figure_common_color_selected", "色を変更する群・条件",
+      choiceNames = choice_names, choiceValues = as.character(seq_along(recs)), selected = character(0))
   })
 
-  figure_common_binding_from_inputs <- function(state, records_for_graph, auto_match = FALSE, library = NULL, graph_id = NULL) {
-    b <- shared_style_normalize_binding(state$style$shared_library %||% NULL)
-    lib <- shared_style_normalize_library(library %||% shared_style_library())
-    items <- shared_style_library_items(lib, "level")
-    normalized_display <- if (length(items)) {
-      stats::setNames(tolower(trimws(vapply(items, function(item) as.character(item$display %||% "")[1], character(1)))), names(items))
-    } else character(0)
-
-    if (isTRUE(auto_match)) {
-      for (rec in records_for_graph) {
-        val <- shared_style_safe_id(rec$current %||% "")
-        if (!nzchar(val) && length(items)) {
-          level_key <- tolower(trimws(as.character(rec$level %||% "")[1]))
-          id_key <- shared_style_safe_id(rec$level %||% "")
-          hits <- names(items)[normalized_display == level_key | names(items) == id_key]
-          hits <- unique(hits)
-          if (length(hits) == 1L) val <- hits[[1]]
-        }
-        br <- b$levels[[rec$variable]] %||% list()
-        if (nzchar(val)) br[[rec$level]] <- val else br[[rec$level]] <- NULL
-        if (length(br)) b$levels[[rec$variable]] <- br else b$levels[[rec$variable]] <- NULL
-      }
-      b$enabled <- shared_style_binding_has_links(b)
-      return(list(ok = TRUE, binding = shared_style_prune_binding_to_library(b, lib), error = NULL))
-    }
-
-    gid <- as.character(graph_id %||% if (length(records_for_graph)) records_for_graph[[1]]$graph_id else "")[1]
-    selected_for_record <- list()
-    conflicts <- character(0)
-    valid_indices <- stats::setNames(rep(TRUE, length(records_for_graph)), vapply(records_for_graph, function(rec) as.character(rec$index), character(1)))
-
-    for (item_id in names(items)) {
-      raw <- as.character(input[[figure_common_group_input_id(item_id, gid)]] %||% character(0))
-      raw <- unique(raw[raw %in% names(valid_indices)])
-      for (idx in raw) {
-        previous <- selected_for_record[[idx]] %||% ""
-        if (nzchar(previous) && !identical(previous, item_id)) {
-          rec <- records_for_graph[[which(vapply(records_for_graph, function(x) identical(as.character(x$index), idx), logical(1)))[1]]]
-          conflicts <- c(conflicts, paste0(rec$variable, " / ", rec$level))
-        } else {
-          selected_for_record[[idx]] <- item_id
-        }
-      }
-    }
-
-    if (length(conflicts)) {
-      return(list(
-        ok = FALSE,
-        binding = b,
-        error = paste0("同じ項目が複数の共通グループに入っています: ", paste(unique(conflicts), collapse = ", "))
-      ))
-    }
-
-    for (rec in records_for_graph) {
-      val <- shared_style_safe_id(selected_for_record[[as.character(rec$index)]] %||% "")
-      br <- b$levels[[rec$variable]] %||% list()
-      if (nzchar(val)) br[[rec$level]] <- val else br[[rec$level]] <- NULL
-      if (length(br)) b$levels[[rec$variable]] <- br else b$levels[[rec$variable]] <- NULL
-    }
-    b$enabled <- shared_style_binding_has_links(b)
-    list(ok = TRUE, binding = shared_style_prune_binding_to_library(b, lib), error = NULL)
-  }
-
-  figure_common_apply_semantic_bindings <- function(auto_match = FALSE, reason = "figure-common-semantic") {
-    ids <- isolate(figure_common_selected_ids())
-    records <- isolate(figure_common_semantic_records())
-    if (!length(ids)) return(list(changed = character(0), queued = character(0), matched = 0L))
-    lib <- shared_style_normalize_library(isolate(shared_style_library()))
-    states <- isolate(figure_edit_states())
-    matched <- 0L
-
-    for (id in ids) {
-      st <- states[[id]]
-      if (!is.list(st)) next
-      recs <- Filter(function(rec) identical(rec$graph_id, id), records)
-      old_binding <- shared_style_normalize_binding(st$style$shared_library %||% NULL)
-      built <- figure_common_binding_from_inputs(st, recs, auto_match = auto_match, library = lib, graph_id = id)
-      if (!isTRUE(built$ok)) {
-        return(list(changed = character(0), queued = character(0), matched = 0L, error = built$error %||% "対応を確認してください。"))
-      }
-      new_binding <- built$binding
-      if (isTRUE(auto_match)) {
-        old_links <- sum(vapply(old_binding$levels, length, integer(1)))
-        new_links <- sum(vapply(new_binding$levels, length, integer(1)))
-        matched <- matched + max(0L, new_links - old_links)
-      }
-      if (!is.list(st$style)) st$style <- list()
-      st$style$shared_library <- new_binding
-      st <- shared_style_prune_graph_state(st, lib)
-      st <- shared_style_apply_to_graph_state(st, lib)
-      states[[id]] <- st
-    }
-
-    result <- figure_common_commit_states(states, ids, reason)
-    result$matched <- matched
-    result$error <- NULL
-    diag_log(
-      "FIGURE-COMMON-SEMANTIC",
-      paste0(
-        "targets={", paste(ids, collapse = ","), "}",
-        " auto_match=", isTRUE(auto_match),
-        " matched=", matched,
-        " changed={", paste(result$changed, collapse = ","), "}",
-        " graph_state_unchanged=TRUE"
-      )
-    )
-    result
-  }
-
-  observeEvent(input$figure_common_semantic_apply, {
-    if (!length(isolate(figure_common_selected_ids()))) {
-      showNotification("対象Graphを選択してください。", type = "warning")
-      return()
-    }
-    result <- figure_common_apply_semantic_bindings(FALSE, "figure-common-semantic-apply")
-    if (nzchar(as.character(result$error %||% "")[1])) {
-      showNotification(result$error, type = "warning", duration = 6)
-    } else if (length(result$changed)) {
-      showNotification(paste0("群・条件の対応と見た目をFigure ", length(result$changed), " Graphへ適用しました。"), type = "message", duration = 4)
-    } else {
-      showNotification("Figure側に変更はありませんでした。", type = "message", duration = 2)
-    }
+  observeEvent(input$figure_common_color_all, {
+    updateCheckboxGroupInput(session, "figure_common_color_selected",
+      selected = as.character(seq_along(isolate(figure_common_color_records()))))
+  }, ignoreInit = TRUE)
+  observeEvent(input$figure_common_color_none, {
+    updateCheckboxGroupInput(session, "figure_common_color_selected", selected = character(0))
   }, ignoreInit = TRUE)
 
-  observeEvent(input$figure_common_semantic_auto_match, {
-    if (!length(isolate(figure_common_selected_ids()))) {
-      showNotification("対象Graphを選択してください。", type = "warning")
+  observeEvent(input$figure_common_color_apply, {
+    records <- isolate(figure_common_color_records())
+    chosen <- suppressWarnings(as.integer(input$figure_common_color_selected %||% character(0)))
+    chosen <- unique(chosen[is.finite(chosen) & chosen >= 1L & chosen <= length(records)])
+    col <- project_palette_normalize_colors(input$figure_common_color_value %||% "")
+    if (!length(chosen) || length(col) != 1L) {
+      showNotification("対象条件と色を選択してください。", type = "warning")
       return()
     }
-    result <- figure_common_apply_semantic_bindings(TRUE, "figure-common-semantic-auto-match")
-    if (result$matched > 0L) {
-      showNotification(paste0("同じ名前の項目を ", result$matched, " 件対応付けてFigureへ適用しました。"), type = "message", duration = 4)
-    } else {
-      showNotification("新しく自動で揃えられる同名項目はありませんでした。", type = "message", duration = 3)
+    states <- isolate(figure_edit_states())
+    touched <- character(0)
+    for (i in chosen) {
+      row <- records[[i]]
+      id <- row$graph_id
+      st <- states[[id]]
+      if (!is.list(st)) next
+      if (!is.list(st$style)) st$style <- list()
+      if (identical(row$pool, "series_style")) {
+        if (!is.list(st$style$series_styles)) st$style$series_styles <- list()
+        if (!is.list(st$style$series_styles[[row$key]])) st$style$series_styles[[row$key]] <- list()
+        st$style$series_styles[[row$key]]$color <- col[[1]]
+      } else {
+        if (!is.list(st$style$color_styles)) st$style$color_styles <- list()
+        if (!is.list(st$style$color_styles[[row$variable]])) st$style$color_styles[[row$variable]] <- list()
+        st$style$color_styles[[row$variable]][[row$key]] <- col[[1]]
+      }
+      # Old shared-style bindings must not silently overwrite direct edits.
+      if (is.list(st$style$shared_library)) st$style$shared_library <- shared_style_default_binding()
+      states[[id]] <- st
+      touched <- c(touched, id)
     }
+    result <- figure_common_commit_states(states, unique(touched), "figure-common-color-batch")
+    showNotification(paste0("Figure内の", length(result$changed), " Graphの色を更新しました。元Graphは変更していません。"),
+      type = "message", duration = 4)
   }, ignoreInit = TRUE)

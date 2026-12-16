@@ -393,7 +393,6 @@
     diag_log("GRAPH-SINGLE-EDITOR", "instantiate fixed module")
     mod <- graph_server_runtime(
       graph_single_editor_id,
-      style_clipboard = style_clipboard,
       diag_log = function(tag, ..., id = NULL) {
         owner <- graph_single_owner()
         diag_log(paste0("GRAPH-EDIT-", tag), ..., id = if (nzchar(owner)) owner else NULL)

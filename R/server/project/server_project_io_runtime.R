@@ -323,9 +323,11 @@
         if (!nzchar(new_id) || !new_id %in% valid_graph_ids) next
         st_edit <- saved_edit_states[[old_id]]
         if (is.list(st_edit)) {
-          mapped_edit_states[[new_id]] <- graph_state_prepare_replay_snapshot(
-            shared_style_normalize_graph_state(st_edit)
-          )
+          # Figure snapshots are already materialized: do not resync them with
+          # the old Project's Library (Figure must remain frozen).
+          st_edit <- shared_style_normalize_graph_state(st_edit)
+          st_edit$style$shared_library <- shared_style_default_binding()
+          mapped_edit_states[[new_id]] <- graph_state_prepare_replay_snapshot(st_edit)
         }
       }
     }
@@ -398,10 +400,9 @@
       project_options = list(
         remember_save_destination = isTRUE(shiny::isolate(project_remember_pref()))
       ),
-      shared_style = list(
-        schema_version = 1L,
-        library = shared_style_normalize_library(shiny::isolate(shared_style_library()))
-      ),
+      project_palette = list(schema_version = 1L, imported_colors = isolate(project_palette_imported())),
+      # Retired Shared Style Library is accepted on old-Project import only;
+      # concrete Graph/Figure settings are saved, never new cross-Graph bindings.
       graphs = graphs,
       figure = figure_state_for_save()
     )
@@ -1286,6 +1287,7 @@
     # user was already editing.
     session$sendCustomMessage("figure-collapse-workspace-controls", list(reason = "project-load"))
 
+    project_palette_imported(project_palette_normalize_colors((cfg$project_palette %||% list())$imported_colors %||% character(0)))
     shared_cfg <- cfg$shared_style %||% list()
     restored_library <- shared_style_normalize_library(shared_cfg$library %||% NULL)
     shared_style_library(restored_library)
@@ -1395,6 +1397,11 @@
       e <- entries[[i]]
       st <- if (!is.null(e$state)) e$state else e
       st <- shared_style_normalize_graph_state(st)
+      # One-time legacy migration: materialize the old Library values, then
+      # discard links. No old shared-style runtime reference survives in the
+      # canonical GraphState after loading this Project.
+      st <- shared_style_apply_to_graph_state(st, restored_library)
+      st$style$shared_library <- shared_style_default_binding()
       old_graph_schema <- suppressWarnings(as.integer(graph_state_scalar(st$schema_version, 0L)))
       if (!is.finite(old_graph_schema)) old_graph_schema <- 0L
       old_style_schema <- suppressWarnings(as.integer(graph_state_scalar((st$style %||% list())$schema_version, 0L)))

@@ -143,18 +143,6 @@
     graph_apply_browser_patch_style_overlay(cfg)
   })
 
-  output$download_style <- downloadHandler(
-    filename = function() paste0("ggplot_style_", Sys.Date(), ".json"),
-    content = function(file) {
-      cfg <- style_settings()
-      # Shared Library bindings are Project-specific semantic links and must
-      # not travel with a generic Graph-format file. Library definitions have
-      # their own explicit import/export surface in Figure.
-      cfg$shared_library <- NULL
-      jsonlite::write_json(app_json_safe_tree(cfg), file, pretty = TRUE, auto_unbox = TRUE)
-    }
-  )
-
   apply_style_config <- function(cfg, success_message = "書式を適用しました。", release_guard = TRUE,
                                  notify = TRUE, hydrate_bound_controls = TRUE,
                                  canonical_style = FALSE, changed_branches = NULL) {
@@ -455,55 +443,6 @@
     }
     invisible(TRUE)
   }
-
-  observeEvent(input$upload_style, {
-    req(input$upload_style$datapath)
-
-    cfg <- tryCatch(
-      jsonlite::read_json(input$upload_style$datapath, simplifyVector = FALSE),
-      error = function(e) {
-        showNotification(
-          paste0("設定ファイルを読み込めませんでした: ", conditionMessage(e)),
-          type = "error", duration = 5
-        )
-        NULL
-      }
-    )
-    if (is.null(cfg)) {
-      restoring_style_state(FALSE)
-      return(invisible(NULL))
-    }
-
-    cfg <- graph_import_group_styles(list(
-      mapping = isolate(attached_state_seed())$mapping, style = cfg
-    ))$style
-    apply_style_config(cfg, "設定を読み込みました。")
-  })
-
-  observeEvent(input$copy_style, {
-    cfg <- isolate(style_settings())
-    # Shared Library binding is Project-specific semantic metadata. Generic
-    # Graph-format copy/paste may cross Projects, so carry only concrete style.
-    cfg$shared_library <- NULL
-    style_clipboard(cfg)
-    showNotification(
-      "このGraphの書式をコピーしました。別のGraph / Projectで「書式を貼り付け」を押せます。",
-      type = "message", duration = 4
-    )
-  })
-
-  observeEvent(input$paste_style, {
-    cfg <- isolate(style_clipboard())
-    if (is.null(cfg)) {
-      showNotification(
-        "コピーされた書式がありません。先にコピー元Graphで「書式をコピー」を押してください。",
-        type = "warning", duration = 5
-      )
-      return(invisible(NULL))
-    }
-
-    apply_style_config(cfg, "書式を貼り付けました。Data / Mapping / Statisticsは変更していません。")
-  })
 
   # local null-coalescing helper used above
   `%||%` <- function(a, b) if (is.null(a)) b else a

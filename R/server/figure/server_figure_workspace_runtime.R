@@ -309,8 +309,6 @@
     ids <- unique(ids[nzchar(ids)])
     meta <- graph_meta()
     states <- figure_edit_states()
-    selected_id <- as.character(figure_selected_graph() %||% "")[1]
-
     if (!length(ids)) {
       return(tags$div(class = "figure-graph-source-status-empty text-muted", "FigureにGraphが配置されていません。"))
     }
@@ -320,19 +318,20 @@
       if (!length(nm) || is.na(nm) || !nzchar(nm)) nm <- id
       loaded <- is.list(states[[id]])
       tags$div(
-        class = paste("figure-graph-source-status-row", if (identical(id, selected_id)) "is-selected" else ""),
+        class = "figure-graph-source-status-chip",
+        title = paste0(nm, if (loaded) " — 読込済み" else " — 未読込"),
         tags$span(class = "figure-graph-source-name", nm),
         tags$span(
           class = paste("figure-graph-source-state", if (loaded) "is-loaded" else "is-missing"),
-          if (loaded) "● Loaded" else "○ Not loaded"
+          if (loaded) "●" else "○"
         )
       )
     })
 
     tags$div(
       class = "figure-graph-source-status",
-      tags$div(class = "figure-graph-source-status-heading", paste0("配置Graph: ", length(ids), " / 読込済み: ", sum(vapply(ids, function(id) is.list(states[[id]]), logical(1))))),
-      rows
+      tags$div(class = "figure-graph-source-status-heading", paste0("配置Graph ", length(ids), " / 読込済み ", sum(vapply(ids, function(id) is.list(states[[id]]), logical(1))))),
+      tags$div(class = "figure-graph-source-chiplist", rows)
     )
   })
 

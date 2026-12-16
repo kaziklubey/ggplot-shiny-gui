@@ -103,6 +103,7 @@ project_manager_ui <- function() {
           class = "btn-primary",
           title = "保存先が未設定・無効な場合は保存先を選び直します。"
         ),
+        actionButton("project_palette_manage", "Projectの色", class = "btn-default", title = "Projectの色を確認・読み込み・書き出し"),
         actionButton(
           "close_project_all",
           "閉じる",
@@ -156,6 +157,7 @@ project_manager_ui <- function() {
         uiOutput("graph_tab_bar")
       ),
       actionButton("graph_add", "＋", class = "btn-default btn-sm", title = "新規Graph"),
+      actionButton("graph_import_open", "別Projectから取込…", class = "btn-default btn-sm"),
       div(
         class = "btn-group graph-menu",
         tags$button(
