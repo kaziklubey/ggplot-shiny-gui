@@ -85,6 +85,15 @@ graphUI <- function(id, initial_state = NULL, cached_svg = NULL, cached_label = 
   tableOutput <- ui_bindings$tableOutput
   verbatimTextOutput <- ui_bindings$verbatimTextOutput
   colourInput <- ui_bindings$colourInput
+  # Reuse the existing colourpicker input binding; the palette button only
+  # dispatches ordinary user input events to that same native control.
+  project_colourInput <- function(inputId, label, ...) {
+    tagList(
+      colourInput(inputId, label, ...),
+      tags$button(type = "button", class = "btn btn-default btn-xs project-palette-trigger",
+        `data-color-target` = ns(inputId), "Projectの色")
+    )
+  }
   aceEditor <- ui_bindings$aceEditor
   conditionalPanel <- ui_bindings$conditionalPanel
 
@@ -745,7 +754,7 @@ graphUI <- function(id, initial_state = NULL, cached_svg = NULL, cached_label = 
                       ),
                       conditionalPanel(
                         condition = "input.scatter_regression_group == 'overall'",
-                        colourInput(
+                        project_colourInput(
                           "scatter_regression_color",
                           "回帰線の色",
                           value = "#333333",
@@ -918,7 +927,7 @@ graphUI <- function(id, initial_state = NULL, cached_svg = NULL, cached_label = 
                     class = "help-block",
                     "ColorをMappingしない場合の、代表線・代表点・単色バー/箱の色として使用します。"
                   ),
-                  colourInput(
+                  project_colourInput(
                     "mean_color_mode", "色",
                     value = "#000000",
                     showColour = "both"
@@ -1103,7 +1112,7 @@ graphUI <- function(id, initial_state = NULL, cached_svg = NULL, cached_label = 
                     ),
                     conditionalPanel(
                       condition = "input.bar_border_mode == 'fixed'",
-                      colourInput(
+                      project_colourInput(
                         "bar_border_color", "固定色",
                         value = "#000000",
                         showColour = "both"
@@ -1193,7 +1202,7 @@ graphUI <- function(id, initial_state = NULL, cached_svg = NULL, cached_label = 
                   ),
                   conditionalPanel(
                     condition = "input.error_color_mode == 'fixed'",
-                    colourInput(
+                    project_colourInput(
                       "error_color", "固定色",
                       value = "#000000",
                       showColour = "both"
@@ -1249,7 +1258,7 @@ graphUI <- function(id, initial_state = NULL, cached_svg = NULL, cached_label = 
                     ),
                     conditionalPanel(
                       condition = "input.raw_color_mode == 'custom_fixed'",
-                      colourInput(
+                      project_colourInput(
                         "raw_fixed_custom",
                         "個体点の固定色",
                         value = "#555555",
@@ -1354,7 +1363,7 @@ graphUI <- function(id, initial_state = NULL, cached_svg = NULL, cached_label = 
                     ),
                     conditionalPanel(
                       condition = "input.id_line_color_mode == 'custom_fixed'",
-                      colourInput(
+                      project_colourInput(
                         "id_line_custom_color", "接続線の固定色",
                         value = "#4D4D4D",
                         showColour = "both"
@@ -1699,31 +1708,7 @@ graphUI <- function(id, initial_state = NULL, cached_svg = NULL, cached_label = 
                 value = 1.8, min = 0, step = 0.1
               )
             )
-          ),
-
-          if (graph_editor_profile_has(editor_profile, "shared_style")) tags$details(
-            class = "control-section shared-label-style-section",
-            `data-ui-section` = "shared-style",
-            tags$summary("9. 共通スタイル"),
-            div(
-              class = "section-body",
-              p(
-                class = "help-block",
-                "Color・Shape・LinetypeのMappingに使う群・条件をGraph間で共通化します。X軸の時点は、スタイルに使う場合だけ対象になります。"
-              ),
-              div(
-                class = "shared-style-bulk-actions",
-                div(style = "display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 8px;",
-                  actionButton("shared_style_bulk_match", "Mapping項目を同名で一括対応", class = "btn-sm btn-default"),
-                  actionButton("shared_style_bulk_register", "未登録のMapping項目を作成・対応", class = "btn-sm btn-default"),
-                  actionButton("shared_style_open_library", "共通スタイルを管理…", class = "btn-sm btn-default")
-                ),
-                p(class = "help-block", "対応済み項目は変更しません。新規作成時は、現在のGraphに明示設定済みの色・形・線だけを登録します。未設定の値を上書きしません。")
-              ),
-              uiOutput("shared_style_binding_ui")
-            )
-          ),
-
+          )
           ),
         ),
 

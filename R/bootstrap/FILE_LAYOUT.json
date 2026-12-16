@@ -14,6 +14,8 @@
   "graph_snapshot_value_helpers.R": "R/state/graph_snapshot_value_helpers.R",
   "graph_render_state.R": "R/state/graph_render_state.R",
   "graph_style_state_migration.R": "R/state/graph_style_state_migration.R",
+  "project_palette.R": "R/style/project_palette.R",
+  "server_project_palette_runtime.R": "R/server/style/server_project_palette_runtime.R",
   "shared_style_state.R": "R/style/shared_style_state.R",
   "graph_legend_policy.R": "R/style/graph_legend_policy.R",
   "graph_core_functions.R": "R/plot/graph_core_functions.R",

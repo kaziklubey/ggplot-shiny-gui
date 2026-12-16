@@ -76,15 +76,34 @@
 
 
   graph_browser_direct_publish_pools <- function(cfg, mapping_plan = NULL, pools = graph_slot_pool_names()) {
-    if (!is.list(cfg) || !graph_editor_profile_has(editor_profile, "full_shell")) return(invisible(FALSE))
+    if (!is.list(cfg) || !graph_editor_profile_has(editor_profile, "style")) return(invisible(FALSE))
     plan <- mapping_plan
     if (!is.list(plan)) plan <- tryCatch(graph_replay_mapping_plan(cfg), error = function(e) NULL)
     d <- if (is.list(plan) && is.data.frame(plan$data)) plan$data else NULL
-    if (!is.data.frame(d)) return(invisible(FALSE))
+    if (!is.data.frame(d)) {
+      if (graph_editor_profile_is_figure(editor_profile)) {
+        diag("FIGURE-SLOT-POOL", paste0(
+          "plan=missing data_chars=", nchar(graph_state_scalar(cfg$data_text, ""), type="chars"),
+          " saved_color=", graph_state_scalar((cfg$mapping %||% list())$color, "")))
+      }
+      return(invisible(FALSE))
+    }
     # Use the validity-checked effective mappings shown by browser hydration.
     display_cfg <- cfg
     for (key in c("x", "color", "linetype", "shape", "position")) display_cfg$mapping[[key]] <- plan[[key]]
-    for (pool in pools) graph_slot_pool_publish_spec(pool, display_cfg, d)
+    published <- character(0)
+    for (pool in pools) {
+      spec <- if (graph_editor_profile_is_figure(editor_profile)) graph_slot_pool_spec(pool, display_cfg, d) else NULL
+      did_publish <- graph_slot_pool_publish_spec(pool, display_cfg, d)
+      if (isTRUE(did_publish)) published <- c(published, pool)
+      if (graph_editor_profile_is_figure(editor_profile)) {
+        diag("FIGURE-SLOT-POOL", paste0(
+          "pool=", pool, " rows=", nrow(d), " color=", graph_state_scalar(plan$color, ""),
+          " position=", graph_state_scalar(plan$position, ""),
+          " entries=", length(spec$entries %||% list()),
+          " published=", isTRUE(did_publish)))
+      }
+    }
     invisible(TRUE)
   }
 
@@ -255,9 +274,12 @@
     # Waiting for onFlushed created an otherwise empty server/browser turn.
     if (isTRUE(isolate(graph_state_replay_active())) &&
         identical(as.integer(isolate(graph_state_replay_generation()) %||% -1L), generation)) {
-      if (isTRUE(replay_plan$full) || isTRUE(replay_plan$data_changed)) {
-      graph_replay_hydrate_data_document(cfg, transaction, generation)
-      replay_timing("data-document-hydrate")
+      # Retarget the Data Document lease on *every* Full Editor activation.
+      # Identical source text across Graphs is not identical document ownership:
+      # Duplicate and same-data Graph switches also need the new id/generation.
+      if (graph_editor_profile_has(editor_profile, "full_shell")) {
+        graph_replay_hydrate_data_document(cfg, transaction, generation)
+        replay_timing("data-document-hydrate")
       }
       session$sendCustomMessage("graph-state-browser-hydrate", app_json_safe_tree(payload))
       replay_timing("browser-direct-send", paste0("mode=", payload$replayMode, " browser_ack=NONE"))

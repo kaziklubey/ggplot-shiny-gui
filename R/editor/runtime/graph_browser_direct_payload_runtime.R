@@ -118,7 +118,7 @@
       patchInput = session$ns("graph_profile_browser_patch"),
       values = values,
       choices = choices,
-      poolContexts = if (graph_editor_profile_has(editor_profile, "full_shell")) graph_slot_pool_replay_contexts() else list(),
+      poolContexts = if (graph_editor_profile_has(editor_profile, "style")) graph_slot_pool_replay_contexts() else list(),
       panels = graph_ui_snapshot_normalize(cfg$ui_snapshot)$panels %||% list(),
       changedInputs = as.list(as.character(changed_inputs %||% character(0)))
     )

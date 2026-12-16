@@ -50,6 +50,7 @@
         id = session$ns(paste0(pool, "_pool")),
         pool = pool,
         kind = kind,
+        editorMode = if (graph_editor_profile_is_figure(editor_profile)) "figure_controls" else "full_editor",
         generation = gen,
         activationGeneration = as.integer(isolate(graph_editor_activation_generation()) %||% 0L),
         contextToken = token,

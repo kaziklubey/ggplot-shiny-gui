@@ -63,8 +63,6 @@
         ),
         uiOutput("plot_note"),
         # Preview scrolling/zooming belongs to the graph viewport only.
-        # Graph書式 remains a sibling below the viewport so it follows the Graph
-        # section/sticky behavior, but never participates in preview zoom/scroll.
         div(
           id = session$ns("plot_viewport"),
           class = "graph-preview-viewport",
@@ -87,29 +85,6 @@
                 )
               )
             )
-          )
-        ),
-        div(
-          class = "plot-style-toolbar",
-          div(class = "plot-style-toolbar-title", "Graph書式"),
-          fluidRow(
-            column(3, actionButton("copy_style", "書式をコピー", class = "btn-sm btn-block")),
-            column(3, actionButton("paste_style", "書式を貼り付け", class = "btn-sm btn-block")),
-            column(3, downloadButton("download_style", "書式設定を保存", class = "btn-sm btn-block")),
-            column(
-              3,
-              fileInput(
-                "upload_style",
-                NULL,
-                accept = ".json",
-                buttonLabel = "書式設定を読込",
-                placeholder = "JSON"
-              )
-            )
-          ),
-          p(
-            class = "help-block",
-            "Data / Mapping / StatisticsとGraphタイトル・X/Y軸タイトルは変更せず、Plotサイズ・軸範囲・表示順・色/線/フォント・凡例/条件表示などを移します。コピー / 貼り付けは同じ起動中の別Graph・別Projectでも使用できます。"
           )
         )
       )
@@ -180,6 +155,11 @@
     shiny::req(isTRUE(render_gate()), cancelOutput = TRUE)
     diag("PLOT-CONSUMER", "request=live-render")
     diag("DRAW", "output$plot renderPlot entered")
+    # Diagnostic only: reveal which pre-draw gate suppresses a Project image.
+    # This does not change validation/req behavior or plot ownership.
+    diag("DRAW-BOUNDARY", paste0("restoring_style=", isTRUE(isolate(restoring_style_state())),
+      " graph_main_tab=", as.character(isolate(input$graph_main_tab) %||% "<NULL>")[1],
+      " activation_generation=", as.integer(isolate(graph_editor_activation_generation()) %||% 0L)))
     # Value replay is already blocked by render_gate. Style application keeps its
     # own short-lived guard so intermediate style controls never draw.
     shiny::req(!isTRUE(restoring_style_state()), cancelOutput = TRUE)
@@ -193,7 +173,8 @@
     )
 
     p <- graph_render_plot_safely(function() panel_sized_plot())
-    graph_draw_plot_safely(p)
+    draw_ok <- graph_draw_plot_safely(p)
+    diag("DRAW-BOUNDARY", paste0("draw_returned=", isTRUE(draw_ok)))
 
     # The completed Plot belongs to the semantic target released by the render
     # revision boundary. Do not re-read browser inputs here: dynamic controls

@@ -95,7 +95,7 @@ app_function_catalog <- function() {
       figureAdjustmentDrawerUI = list(kind = "UI component", input = "none", output = "collapsed individual/common adjustment drawer"),
       figure_common_available_ids = list(kind = "Figure ownership selector", input = "layout + FigureState registry", output = "placed imported Figure Graph ids"),
       figure_common_commit_states = list(kind = "Figure-only batch transaction", input = "FigureStates + ids + reason", output = "one snapshot rebuild per changed target"),
-      figure_common_semantic_records = list(kind = "Figure semantic view", input = "selected FigureStates", output = "Graph/variable/level binding rows"),
+      figure_common_color_records = list(kind = "Figure colour batch view", input = "selected FigureStates", output = "Graph/level/colour rows"),
       figureTopExportUI = list(kind = "UI component", input = "none", output = "workspace-aware top Figure output bar"),
       figurePreviewWorkflowUI = list(kind = "UI component", input = "none", output = "Figure preview shell"),
       figureWorkspaceUI = list(kind = "UI composition", input = "none", output = "workflow-first Figure workspace"),

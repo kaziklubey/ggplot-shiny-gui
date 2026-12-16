@@ -3,7 +3,7 @@
 # Each module owns its own input/reactive/style/data state.
 # ============================================================
 
-graphServer <- function(id, style_clipboard = NULL, diag_log = NULL, ui_preseeded = FALSE, on_state_change = NULL, profile = c("full", "figure_controls"), render_gate = NULL, persistent_shell = FALSE, shared_style_library = NULL, on_shared_style_library_change = NULL, on_shared_style_library_open = NULL, browser_patch_override = NULL, on_data_document_patch = NULL, on_plot_filter_commit = NULL, activation_is_current = NULL, state_capture_deferred = function(generation) FALSE) {
+graphServer <- function(id, diag_log = NULL, ui_preseeded = FALSE, on_state_change = NULL, profile = c("full", "figure_controls"), render_gate = NULL, persistent_shell = FALSE, shared_style_library = NULL, on_shared_style_library_change = NULL, on_shared_style_library_open = NULL, browser_patch_override = NULL, on_data_document_patch = NULL, on_plot_filter_commit = NULL, activation_is_current = NULL, state_capture_deferred = function(generation) FALSE) {
   editor_profile <- graph_editor_profile(match.arg(profile))
   init_timing_outer_ms <- as.numeric(proc.time()[["elapsed"]]) * 1000
   init_timing_last_ms <- init_timing_outer_ms
@@ -34,12 +34,6 @@ graphServer <- function(id, style_clipboard = NULL, diag_log = NULL, ui_preseede
   diag("MODULE", paste0("graphServer entered ui_preseeded=", isTRUE(ui_preseeded),
                           " profile=", editor_profile$name, " replay_only=TRUE"))
   init_timing_emit("DIAG-READY")
-
-  # server.Rからsession単位の共有clipboardを受け取る。
-  # 単独利用時にも壊れないようfallbackを持つ。
-  if (is.null(style_clipboard) || !is.function(style_clipboard)) {
-    style_clipboard <- reactiveVal(NULL)
-  }
 
   # Shared Label / Style Library is session/project state. Only the persistent
   # interactive Graph Editor receives the live project reactive/callback;

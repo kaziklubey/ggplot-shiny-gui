@@ -101,4 +101,3 @@ figure_free_layout_geometry <- function(layout, source_sizes = list(), overrides
     canvas_width = cw, canvas_height = ch, outer_margin = padding, free_layout = TRUE
   )
 }
-

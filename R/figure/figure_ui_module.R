@@ -11,7 +11,7 @@ figureWorkflowHeaderUI <- function() {
     ),
     tags$span(
       class = "figure-workspace-hint",
-      "Layout / Graph Sourcesは必要な時だけ開きます。Figureを見ながらの調整は左の「Figure調整」で個別・まとめて切り替えます。"
+      "Panel配置→Graph読み込みの順で操作できます。Figure調整では個別・一括の見た目を編集します。Previewは右側に表示されます。"
     )
   )
 }
@@ -49,11 +49,12 @@ figureExternalAssetSourceUI <- function() {
 }
 
 figureGraphSourcesUI <- function() {
-  tags$details(
-    class = "figure-config-section figure-graph-sources-section figure-workflow-step",
-    tags$summary(div(class = "figure-workflow-step-title", "Graph Sources")),
+  div(
+    class = "figure-config-section figure-graph-sources-section figure-workbench-tab-pane",
     div(
       class = "figure-config-body",
+      div(class = "figure-graph-sources-inline-title", tags$strong("Graphの読み込み"),
+          tags$span(class = "text-muted", "配置したGraphをFigureに読み込みます")),
       uiOutput("figure_graph_sources_status"),
       div(
         class = "figure-source-import-bar figure-source-import-above-preview",
@@ -63,7 +64,7 @@ figureGraphSourcesUI <- function() {
       ),
       tags$p(
         class = "help-block figure-source-import-help",
-        "Panel配置はlayout-onlyです。通常は選択Graph、または未読込Graphだけを読み込みます。『すべて元Graphから再読込』は既存のFigure編集を元Graphの現在値で置き換えます。"
+        "Panel配置だけではFigureの内容は更新されません。読み込みは選択Graphまたは未読込Graphのみが基本です。『すべて元Graphから再読込』はFigureでの編集内容を上書きします。"
       ),
       figureExternalAssetSourceUI()
     )
@@ -102,9 +103,10 @@ figureCanvasControlsUI <- function() {
         )
       )
     ),
-    tags$p(
-      class = "figure-layout-card-help",
-      "FixedではCanvas外形を保ったままPanel間隔を確保し、その分だけ各Panel slotを配分します。Autoでは内容bboxからCanvasを決めます。"
+    tags$details(
+      class = "figure-layout-inline-help",
+      tags$summary("Canvasの説明"),
+      tags$p("FixedではCanvas外形を保ったままPanel間隔を確保し、その分だけ各Panel slotを配分します。Autoでは内容bboxからCanvasを決めます。")
     )
   )
 }
@@ -143,35 +145,43 @@ figureLayoutPrimaryControlsUI <- function() {
       condition = "input.figure_size_mode == 'fixed' && input.figure_layout_mode == 'row'",
       div(class = "figure-layout-track-controls", uiOutput("figure_column_ratio_controls"))
     ),
-    tags$p(
-      class = "figure-layout-card-help",
-      "Panel本体を揃える場合はPanel基準を使用します。軸ラベル等は周辺予約として吸収し、外側凡例を共通整列余白へ含めるかを明示できます。Fixedでは列幅比は全Row共通のcolumn track、行高さ比は全Figure共通のrow trackとして扱います。"
+    tags$details(
+      class = "figure-layout-inline-help",
+      tags$summary("整列基準の説明"),
+      tags$p("Panel本体を揃える場合はPanel基準を使用します。軸ラベル等は周辺予約として吸収し、外側凡例を共通整列余白へ含めるかを明示できます。Fixedでは列幅比は全Row共通のcolumn track、行高さ比は全Figure共通のrow trackとして扱います。")
     )
   )
 }
 
+# Workbench panes deliberately mount all existing controls once. Switching tabs
+# only changes visibility; no per-tab renderUI, duplicate input owner or replay.
 figureLayoutWorkflowUI <- function() {
-  tags$details(
-    class = "figure-config-section figure-layout-section figure-layout-above-preview figure-workflow-step",
-    tags$summary(div(class = "figure-workflow-step-title", "Layout")),
-    div(
-      class = "figure-config-body",
-      div(
-        class = "figure-layout-control-grid",
+  div(
+    class = "figure-config-section figure-layout-section figure-workbench-tab-pane",
+    div(class = "figure-config-body",
+      div(class = "figure-layout-control-grid",
         figureCanvasControlsUI(),
         figureLayoutPrimaryControlsUI()
-      ),
-      tags$details(
-        class = "figure-layout-subsection figure-layout-structure-subsection",
-        tags$summary("Row / Panel構成"),
-        div(class = "figure-layout-editor", uiOutput("figure_layout_editor"))
-      ),
-      tags$details(
-        class = "figure-layout-subsection figure-layout-reorder-subsection",
-        tags$summary("Graphの並び・全Panel整列"),
-        div(class = "figure-layout-reorder-home", uiOutput("figure_reorder_controls"))
       )
     )
+  )
+}
+# The placement and read-in steps share one tab; their Shiny input/output
+# owners are still mounted exactly once. No auto-load is triggered by layout.
+figureRowPanelWorkflowUI <- function() {
+  div(
+    class = "figure-panel-placement-workflow",
+    div(
+      class = "figure-config-section figure-layout-structure-subsection figure-workbench-tab-pane",
+      div(class = "figure-config-body figure-layout-editor", uiOutput("figure_layout_editor"))
+    ),
+    figureGraphSourcesUI()
+  )
+}
+figureReorderWorkflowUI <- function() {
+  div(
+    class = "figure-config-section figure-layout-reorder-subsection figure-workbench-tab-pane",
+    div(class = "figure-config-body figure-layout-reorder-home", uiOutput("figure_reorder_controls"))
   )
 }
 
@@ -194,43 +204,33 @@ figureCommonQuickSettingsUI <- function() {
 figureCommonWorkspaceLaunchersUI <- function() {
   div(
     class = "figure-common-drawer-launchers",
-    actionButton("figure_common_open_semantic", "群・条件を揃える…", class = "btn-sm btn-primary"),
-    actionButton("figure_common_open_library", "共通スタイル管理…", class = "btn-sm btn-default"),
+    actionButton("figure_common_open_color_batch", "群・条件の色を一括変更…", class = "btn-sm btn-primary"),
     actionButton("figure_common_open_advanced", "詳細設定…", class = "btn-sm btn-default")
   )
 }
-figureSemanticWorkspaceModalUI <- function() {
+figureColorBatchModalUI <- function() {
   modalDialog(
-    title = "群・条件の見た目を揃える",
-    size = "l",
-    easyClose = TRUE,
-    footer = modalButton("閉じる"),
-    div(
-      class = "figure-common-workspace-modal figure-common-semantic-workspace",
-      div(
-        class = "figure-common-modal-intro",
-        tags$strong("同じ意味の群・条件を、Graphをまたいで同じ見た目に揃えます。"),
-        tags$span(" 元Graphは変更しません。ここで『Figureに適用』したときだけFigure側が更新されます。")
+    title = "Figure — 群・条件の色を一括変更",
+    size = "l", easyClose = TRUE,
+    footer = tagList(
+      actionButton("figure_common_color_apply", "選択した条件に適用", class = "btn-primary"),
+      modalButton("閉じる")
+    ),
+    div(class = "figure-common-workspace-modal",
+      tags$p(class = "help-block", "Figureに読み込み済みのGraphから、変更したい条件を選んでください。元Graphには反映されません。"),
+      div(tags$strong("対象Graph： "), uiOutput("figure_common_modal_target_summary")),
+      div(class = "figure-common-apply-row",
+        actionButton("figure_common_color_all", "すべて選択", class = "btn-sm btn-default"),
+        actionButton("figure_common_color_none", "選択解除", class = "btn-sm btn-default")
       ),
-      div(
-        class = "figure-common-modal-toolbar",
-        div(
-          class = "figure-common-modal-targets",
-          tags$strong("対象Graph"),
-          uiOutput("figure_common_modal_target_summary")
-        ),
-        div(
-          class = "figure-common-semantic-actions",
-          actionButton("figure_common_semantic_auto_match", "同じ名前を自動で揃える", class = "btn-sm btn-default"),
-          actionButton("figure_common_semantic_open_library", "共通グループを管理…", class = "btn-sm btn-default"),
-          actionButton("figure_common_semantic_apply", "対応を保存してFigureに適用", class = "btn-sm btn-primary")
-        )
-      ),
-      uiOutput("figure_common_semantic_bindings")
+      uiOutput("figure_common_color_rows"),
+      tagList(colourpicker::colourInput("figure_common_color_value", "選択した条件の色", value = "#5779EB", showColour = "both"),
+        tags$button(type = "button", class = "btn btn-default btn-xs project-palette-trigger", `data-color-target` = "figure_common_color_value", "Projectの色"))
     )
   )
 }
-
+# Legacy modal definitions retained for project migration / dormant callbacks.
+# No launcher is present in the redesigned Figure/Graph UI.
 figureSharedStyleNewModalUI <- function() {
   modalDialog(
     title = "新しい共通スタイル",
@@ -365,7 +365,7 @@ figureSelectedPanelControlsUI <- function() {
         div(
           class = "figure-graph-editor-actions",
           actionButton("figure_graph_edit_selected", "このPanelをFigure内で編集", class = "btn-sm btn-primary"),
-          tags$span(class = "text-muted", "Panel選択は軽量です。編集開始時だけ共通Figure Editorへ読み込みます。Graphからの読込/再読込は上のGraph Sourcesで行います。")
+          tags$span(class = "text-muted", "Panel選択は軽量です。編集開始時だけ共通Figure Editorへ読み込みます。Graphの読込/再読込は「Panel配置」タブ内で行います。")
         ),
         textOutput("figure_graph_editor_status"),
         div(id = "figure_graph_editor_host", class = "figure-graph-editor-host")
@@ -385,9 +385,8 @@ figureSelectedPanelControlsUI <- function() {
 }
 
 figureAdjustmentDrawerUI <- function() {
-  tags$details(
-    class = "figure-control-drawer",
-    tags$summary(tags$span(class = "figure-control-drawer-title", "Figure調整")),
+  div(
+    class = "figure-control-drawer figure-control-drawer-tab",
     div(
       class = "figure-control-drawer-body",
       div(
@@ -444,7 +443,7 @@ figurePreviewWorkflowUI <- function() {
     div(
       class = "figure-preview-toolbar",
       tags$strong("Preview"),
-      tags$span("Panelクリックは選択のみ。個別編集は左Drawerから開始します。FreeではPanel/Label/Legend/Insetをドラッグできます。"),
+      tags$span("Panelクリックは選択のみ。編集は左の「Figure調整」から開始します。FreeではPanel/Label/Legend/Insetをドラッグできます。"),
       span(
         class = "figure-preview-zoom-control",
         tags$span("表示倍率"),
@@ -459,20 +458,26 @@ figurePreviewWorkflowUI <- function() {
         checkboxInput("figure_svg_preview", "SVG preview", value = TRUE)
       )
     ),
-    div(class = "figure-preview-note", "セル枠・Graph名はPreview専用です。Drawerを開いたままFigureを確認できます。"),
+    div(class = "figure-preview-note", "セル枠・Graph名はPreview専用です。左側で設定しながらFigureを確認できます。"),
     uiOutput("figure_preview_area")
   )
 }
 
 figureWorkspaceUI <- function() {
   div(
-    class = "figure-workspace figure-editor-v346 figure-editor-v347 figure-workflow-v373",
+    class = "figure-workspace figure-editor-v346 figure-editor-v347 figure-workflow-v373 figure-workbench-tabs-v1",
     figureWorkflowHeaderUI(),
-    figureLayoutWorkflowUI(),
-    figureGraphSourcesUI(),
     div(
-      class = "figure-editor-shell",
-      figureAdjustmentDrawerUI(),
+      class = "figure-editor-shell figure-tabbed-editor-shell",
+      div(class = "figure-workbench-left",
+        tabsetPanel(
+          id = "figure_workbench_tab", type = "tabs", selected = "panel",
+          tabPanel("Panel配置", value = "panel", figureRowPanelWorkflowUI()),
+          tabPanel("Canvas / 間隔", value = "canvas", figureLayoutWorkflowUI()),
+          tabPanel("並び・整列", value = "arrange", figureReorderWorkflowUI()),
+          tabPanel("Figure調整", value = "adjust", figureAdjustmentDrawerUI())
+        )
+      ),
       div(class = "figure-canvas-column", figurePreviewWorkflowUI())
     )
   )
@@ -593,4 +598,3 @@ figureOverrideDetailUI <- function(id, ov, source_choices = character(0), is_ext
     div(class = "figure-inspector-grid", groups)
   )
 }
-
