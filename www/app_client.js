@@ -354,6 +354,12 @@ function ggplotGuiSlotPoolCreateSlot(container, index) {
     color.setAttribute('data-field', 'value');
     color.value = '#333333';
     slot.appendChild(ggplotGuiSlotPoolLabeledControl(kind === 'color_fill' ? '色' : '色', color));
+    var paletteButton = document.createElement('button');
+    paletteButton.type = 'button';
+    paletteButton.className = 'btn btn-default btn-xs project-palette-trigger';
+    paletteButton.textContent = 'Projectの色';
+    slot.appendChild(paletteButton);
+
 
     if (kind === 'color_fill') {
       var fillWrap = document.createElement('label');
@@ -403,7 +409,10 @@ document.addEventListener('shiny:connected', function() { ggplotGuiSlotPoolInit(
 
 Shiny.addCustomMessageHandler('graph-slot-pool-config', function(msg) {
   msg = msg || {};
-  if (msg.activationGeneration != null &&
+  // The global activation lease belongs to the Full Editor. Figure's
+  // independent controls-only Editor has its own replay/slot generation.
+  var figureMode = String(msg.editorMode || 'full_editor') === 'figure_controls';
+  if (!figureMode && msg.activationGeneration != null &&
       Number(msg.activationGeneration) !== Number(window.ggplotGuiEditorActivationGeneration || 0)) return;
   var container = document.getElementById(String(msg.id || ''));
   if (!container) return;
@@ -2105,11 +2114,12 @@ Shiny.addCustomMessageHandler('project-close-reload', function(msg) {
 // graph_editor_single plotOutput is the sole Graph display surface.
 
 Shiny.addCustomMessageHandler('figure-collapse-workspace-controls', function(msg) {
-  document.querySelectorAll(
-    'details.figure-layout-section, details.figure-graph-sources-section, details.figure-control-drawer'
-  ).forEach(function(node) {
-    node.removeAttribute('open');
-  });
+  // The Figure workbench is tabbed. On Project replacement return to the
+  // stable Panel placement view, without rebuilding any Shiny input owner.
+  var first = document.querySelector('#figure_workbench_tab a[data-value="panel"]');
+  if (first && window.jQuery && typeof window.jQuery(first).tab === 'function') {
+    window.jQuery(first).tab('show');
+  }
 });
 
 Shiny.addCustomMessageHandler('figure-editor-select', function(msg) {
@@ -3920,6 +3930,11 @@ Shiny.addCustomMessageHandler('refresh-visible-graph-ui', function(msg) {
     }
 
     function applyProjectLoadOverlay(msg) {
+      if (typeof window.ggplotGuiProjectDisplayRecord === 'function') {
+        window.ggplotGuiProjectDisplayRecord('overlay-handler', {
+          mode:String((msg || {}).mode || ''), messageGeneration:Number((msg || {}).generation || 0)
+        });
+      }
       var overlay = document.getElementById('project_load_overlay');
       if (!overlay) return;
       var mode = String((msg && msg.mode) || 'loading');
@@ -4107,4 +4122,91 @@ Shiny.addCustomMessageHandler('refresh-visible-graph-ui', function(msg) {
       updateSaveDestinationStatus('');
     });
   }
+})();
+
+// Project colour swatches. Graph colour ownership and change transport remain
+// in the existing colourInput binding / slot-pool change handler above.
+(function() {
+  'use strict';
+  var anchor = null, target = null, pop = null;
+  function closePalette() {
+    if (pop && pop.parentNode) pop.parentNode.removeChild(pop);
+    pop = null; anchor = null; target = null;
+  }
+  function colourTarget(btn) {
+    var id = btn.getAttribute('data-color-target');
+    if (id) {
+      var found = document.getElementById(id);
+      return found && found.tagName === 'INPUT' ? found :
+        (found && found.querySelector ? found.querySelector('input') : null);
+    }
+    var slot = btn.closest('.graph-slot-pool-slot');
+    return slot ? slot.querySelector('input[type="color"]') : null;
+  }
+  // colourpicker::colourInput uses its own jQuery widget value; assigning
+  // input.value directly only changes the text, not its swatch or Shiny value.
+  // Native slot-pool colour inputs keep their existing input/change pathway.
+  function applyPaletteColour(control, hex) {
+    if (!control || !document.contains(control)) return false;
+    if (control.classList && control.classList.contains('shiny-colour-input')) {
+      var jq = window.jQuery;
+      if (!jq || !jq.fn || typeof jq.fn.colourpicker !== 'function') return false;
+      var picker = jq(control);
+      picker.colourpicker('value', hex);
+      picker.trigger('change');
+      return true;
+    }
+    if (control.tagName === 'INPUT' && control.type === 'color') {
+      control.value = hex;
+      control.dispatchEvent(new Event('input', {bubbles:true}));
+      control.dispatchEvent(new Event('change', {bubbles:true}));
+      return true;
+    }
+    return false;
+  }
+  function paint(colors) {
+    if (!anchor || !target || !document.contains(anchor)) return;
+    if (!pop) {
+      pop = document.createElement('div');
+      pop.className = 'project-palette-popover';
+      pop.setAttribute('role', 'dialog');
+      pop.setAttribute('aria-label', 'Projectの色');
+      document.body.appendChild(pop);
+    }
+    pop.textContent = '';
+    var title = document.createElement('strong'); title.textContent = 'Projectの色'; pop.appendChild(title);
+    var grid = document.createElement('div'); grid.className = 'project-palette-swatches';
+    (Array.isArray(colors) ? colors : []).forEach(function(hex) {
+      if (!/^#[A-Fa-f0-9]{6}$/.test(hex)) return;
+      var swatch = document.createElement('button');
+      swatch.type = 'button'; swatch.className = 'project-palette-swatch';
+      swatch.style.backgroundColor = hex; swatch.title = hex; swatch.setAttribute('aria-label', hex);
+      swatch.addEventListener('click', function() {
+        if (applyPaletteColour(target, hex)) closePalette();
+      });
+      grid.appendChild(swatch);
+    });
+    pop.appendChild(grid);
+    var cancel = document.createElement('button'); cancel.type = 'button';
+    cancel.className = 'btn btn-default btn-xs'; cancel.textContent = '閉じる';
+    cancel.addEventListener('click', closePalette); pop.appendChild(cancel);
+    var box = anchor.getBoundingClientRect();
+    pop.style.position = 'absolute';
+    pop.style.top = String(box.bottom + window.scrollY + 5) + 'px';
+    pop.style.left = String(Math.max(8, Math.min(box.left + window.scrollX, document.documentElement.clientWidth - 270))) + 'px';
+  }
+  document.addEventListener('click', function(e) {
+    var btn = e.target && e.target.closest ? e.target.closest('.project-palette-trigger') : null;
+    if (btn) {
+      e.preventDefault();
+      var ctl = colourTarget(btn);
+      if (!ctl || !window.Shiny) return;
+      anchor = btn; target = ctl;
+      Shiny.setInputValue('project_palette_request', {nonce:Date.now()}, {priority:'event'});
+    } else if (pop && !pop.contains(e.target)) closePalette();
+  });
+  document.addEventListener('keydown', function(e) {if (e.key === 'Escape') closePalette();});
+  if (window.Shiny) Shiny.addCustomMessageHandler('project-palette-choices', function(msg) {
+    paint(msg && msg.colors);
+  });
 })();

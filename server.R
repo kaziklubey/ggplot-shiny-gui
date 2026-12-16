@@ -87,14 +87,10 @@ shinyServer(function(input, output, session) {
     as.integer(graph_state_revision[[as.character(id %||% "")[1]]] %||% 0L)
   }
 
-  # Graph間・Project間で使う一時的な「書式クリップボード」。
-  # Project stateとは独立しているため、同じShiny session内なら
-  # Project Aでコピー -> Project Bで貼り付け ができる。
-  style_clipboard <- reactiveVal(NULL)
-
   # one semantic Shared Label / Style Library per Project. Graph
   # bindings live inside each canonical GraphState. Figure remains a frozen
   # owner and receives Library values only through explicit Common Settings.
+  project_palette_imported <- reactiveVal(character(0))
   shared_style_library <- reactiveVal(shared_style_default_library())
   shared_style_graph_replay_pending <- reactiveVal(NULL)
 
@@ -1227,6 +1223,7 @@ shinyServer(function(input, output, session) {
   # central semantic style Library. Kept outside graphServer so Graphs
   # never synchronize directly with each other.
   sys.source(file.path(getwd(), "R/server/style/server_shared_style_runtime.R"), envir = environment())
+  sys.source(file.path(getwd(), "R/server/style/server_project_palette_runtime.R"), envir = environment())
   # cross-Graph/Figure settings browser plus focused canonical
   # Graph batch helpers. Figure writes are sourced later after Figure services.
   sys.source(file.path(getwd(), "R/server/graph/settings/server_graph_settings_manager_runtime.R"), envir = environment())
