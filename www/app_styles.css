@@ -154,6 +154,8 @@
   align-items: center;
   gap: 6px;
   flex: 0 0 auto;
+  flex-wrap: wrap;
+  max-width: 100%;
 }
 
 .project-open-compact {
@@ -220,34 +222,26 @@
   margin-bottom: 0;
 }
 
-/* Multi-session Project launcher is intentionally separated from ordinary
-   file operations so it reads as "add another workspace", not "replace the
-   current Project". */
-.project-window-launch {
-  display: inline-flex;
-  align-items: center;
-  margin-left: 8px;
-  padding-left: 12px;
+.project-palette-action {
+  margin-left: 4px;
+  padding-left: 10px;
   border-left: 1px solid #d7dce2;
-  white-space: nowrap;
 }
-
-.project-window-launch .btn {
-  white-space: nowrap;
-}
-.project-autosave-interval .selectize-control,
 .project-save-note {
   flex: 1 1 100%;
   margin-left: 72px;
-  margin-top: -2px;
-  line-height: 1.25;
   color: #666;
-  max-width: 900px;
-}
-
-.project-save-note small {
   font-size: 11px;
 }
+.project-save-note > small {
+  font-size: inherit;
+  margin-right: 10px;
+}
+.project-save-note > small:empty { display: none; }
+.project-save-options { display: inline-block; }
+.project-save-options[open] { display: block; }
+.project-save-options > summary { cursor: pointer; }
+.project-save-options > .help-block { max-width: 680px; margin: 4px 0; }
 .project-progress-inline {
   flex: 1 1 260px;
   min-width: 240px;
@@ -278,13 +272,14 @@
   font-weight: 600;
 }
 
-.graph-tabs-wrap {
+.graph-create-actions {
   display: inline-flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 5px;
-  flex: 1 1 auto;
+  gap: 6px;
 }
+.graph-duplicate-current { margin-left: 4px; }
+.graph-tabs-wrap { flex: 1 1 100%; min-width: 0; }
+#graph_tab_bar { display: flex; flex-wrap: wrap; gap: 5px; }
 .graph-tab-btn {
   margin: 0;
   padding: 6px 12px;
@@ -1997,6 +1992,10 @@
   line-height: 1.25;
 }
 
+.plot-follow {
+  position: relative;
+}
+
 .plot-follow.plot-fixed {
   position: fixed;
   top: 10px;
@@ -2020,7 +2019,7 @@
 
 
 /* ============================================================
-   Figure workflow + Shared Label / Style Library
+   Figure workflow
    ============================================================ */
 .figure-workflow-v373 {
   --figure-step-accent: #4a789b;
@@ -2435,111 +2434,10 @@
   font-size: 11px;
 }
 
-.shared-style-library-workspace-grid {
-  display: grid;
-  grid-template-columns: minmax(300px, .8fr) minmax(520px, 1.45fr);
-  gap: 14px;
-  align-items: start;
-}
-.shared-style-library-nav-pane,
-.shared-style-library-editor-pane {
-  min-width: 0;
-  padding: 10px;
-  border: 1px solid #dfe5e9;
-  border-radius: 8px;
-  background: #fbfcfd;
-}
-.figure-common-card-title {
-  margin-bottom: 6px;
-  color: #3f596d;
-}
-.shared-style-portable-row,
-.shared-style-editor-style-row {
-  display: flex;
-  align-items: flex-end;
-  flex-wrap: wrap;
-  gap: 8px 10px;
-}
-.shared-style-portable-row .form-group,
-.shared-style-editor-style-row .form-group {
-  margin-bottom: 0;
-}
-/* Use the same native colour swatch as Graph's per-level colour slots. */
-.shared-style-editor-style-row .shared-style-native-color-wrap {
-  width: 180px;
-  max-width: 100%;
-}
-.shared-style-summary-empty {
-  margin: 8px 0 2px;
-  color: #777;
-  font-size: 12px;
-}
-.shared-style-summary-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 6px;
-  margin: 7px 0 2px;
-  max-height: 260px;
-  overflow: auto;
-}
-.shared-style-summary-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border: 1px solid #dfe4e8;
-  border-radius: 6px;
-  background: #fff;
-  padding: 7px 8px;
-}
-.shared-style-summary-swatch {
-  flex: 0 0 24px;
-  width: 24px;
-  height: 24px;
-  border-radius: 5px;
-  border: 1px solid rgba(0,0,0,.12);
-}
-.shared-style-summary-copy {
-  min-width: 0;
-  display: grid;
-  gap: 1px;
-}
-.shared-style-summary-copy .text-muted {
-  font-size: 10px;
-}
-.shared-style-library-list-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 6px;
-  color: #3f596d;
-}
-.shared-style-editor-delete-row {
-  margin-top: 10px;
-  padding-top: 9px;
-  border-top: 1px solid #e1e6e9;
-}
-.shared-style-new-modal .form-group {
-  margin-bottom: 10px;
-}
-.shared-style-editor-card {
-  margin: 0;
-  padding: 10px;
-  border: 0;
-  background: transparent;
-}
-.shared-style-portable-row {
-  align-items: center;
-}
 .graph-settings-manager-modal-home .graph-settings-manager-scroll {
   max-height: 62vh;
 }
 
-@media (max-width: 980px) {
-  .shared-style-library-workspace-grid {
-    grid-template-columns: 1fr;
-  }
-}
 @media (max-width: 640px) {
   .figure-common-quick-grid {
     grid-template-columns: 1fr;
@@ -2663,12 +2561,6 @@
   font-size: 10px;
   font-weight: 600;
 }
-.graph-settings-manager-shared-badge,
-.graph-settings-manager-shared-head {
-  margin-left: 5px;
-  font-size: 10px;
-  vertical-align: middle;
-}
 
 /* Graph Editor information architecture refresh.
    Presentation only: existing Shiny input ids/state ownership are unchanged. */
@@ -2738,9 +2630,6 @@
 .legend-control-card > b {
   display: block;
   margin-bottom: 7px;
-}
-.shared-label-style-section > summary {
-  background: #f7f7f7;
 }
 
 /* browser-local Graph selection. The selected Graph's preview is
@@ -2918,46 +2807,6 @@
   justify-content: space-between;
   gap: 8px;
   margin-top: 7px;
-}
-
-/* Shared Style: mapping-first Graph editor (existing GraphState ownership). */
-.shared-style-graph-binding .shared-style-detail {
-  margin: 9px 0;
-  padding: 8px 10px;
-  border: 1px solid #dfe5e9;
-  border-radius: 6px;
-  background: #fff;
-}
-.shared-style-graph-binding .shared-style-detail > summary {
-  cursor: pointer;
-  font-weight: 600;
-  padding: 2px 0;
-}
-.shared-style-graph-binding .shared-style-mapped-group {
-  margin: 10px 0 5px;
-  padding-top: 6px;
-  border-top: 1px solid #edf0f3;
-}
-.shared-style-graph-binding .shared-style-binding-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 6px 0;
-}
-.shared-style-graph-binding .shared-style-binding-source {
-  min-width: 78px;
-  flex: 1 1 110px;
-  overflow-wrap: anywhere;
-}
-.shared-style-graph-binding .shared-style-binding-row .form-group {
-  min-width: 140px;
-  max-width: 100%;
-  margin-bottom: 0;
-  flex: 1 1 180px;
-}
-.shared-style-graph-binding .shared-style-binding-row select {
-  max-width: 100%;
 }
 
 /* Project colour reuse popup shared by slot-pool and fixed colour inputs. */
@@ -3262,3 +3111,126 @@
 .figure-workbench-tabs-v1 .figure-panel-placement-workflow .figure-source-import-bar .btn {
   white-space: normal;
 }
+
+
+/* candidate12: Row panel cards wrap instead of creating an invisible horizontal rail. */
+.figure-workbench-tabs-v1 .figure-selected-row-panels {
+  display: flex;
+  flex-wrap: wrap;
+  overflow-x: visible;
+  min-width: 0;
+  gap: 6px;
+}
+.figure-workbench-tabs-v1 .figure-row-panel-card-compact {
+  flex: 1 1 280px;
+  min-width: 0;
+  max-width: 100%;
+  grid-template-columns: 22px minmax(90px, 1fr) 64px 64px;
+  gap: 5px;
+}
+.figure-workbench-tabs-v1 .figure-row-panel-card-compact .figure-row-panel-graph,
+.figure-workbench-tabs-v1 .figure-row-panel-card-compact .figure-row-panel-graph select,
+.figure-workbench-tabs-v1 .figure-row-panel-card-compact .figure-row-panel-graph .form-control {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0;
+}
+.figure-workbench-tabs-v1 .figure-row-panel-card-compact .figure-row-graph-size {
+  width: auto;
+  min-width: 0;
+}
+.figure-workbench-tabs-v1 .figure-row-panel-card-compact .figure-row-graph-size input {
+  width: 100%;
+  min-width: 0;
+  padding: 5px 4px;
+}
+@media (max-width: 440px) {
+  .figure-workbench-tabs-v1 .figure-row-panel-card-compact {
+    grid-template-columns: 22px minmax(80px, 1fr) 60px 60px;
+  }
+}
+/* Gap authoring: visible, editable, and reversible without redrawing the input. */
+.figure-workbench-tabs-v1 .figure-gap-live-controls { margin-top: 5px; }
+.figure-workbench-tabs-v1 .figure-gap-live-controls .form-group { margin-bottom: 0; }
+.figure-workbench-tabs-v1 .figure-gap-live-hint { display: block; margin: 3px 0 4px; color: #576c79; }
+.figure-workbench-tabs-v1 .figure-gap-result { display:block; font-weight: 600; color:#36596e; margin:4px 0; }
+.figure-workbench-tabs-v1 .figure-gap-applied-summary { margin-top:5px; padding:6px 7px; border:1px solid #e0e9ef; border-radius:5px; }
+.figure-workbench-tabs-v1 .figure-gap-applied-heading { font-weight:700; margin-right:6px; }
+.figure-workbench-tabs-v1 .figure-gap-applied-list { display:flex; flex-wrap:wrap; gap:5px; margin-top:5px; }
+.figure-workbench-tabs-v1 .figure-gap-applied-chip { display:inline-flex; align-items:center; gap:5px; font-size:11px; background:#f1f7fa; border:1px solid #d1e0ea; border-radius:14px; padding:2px 3px 2px 8px; }
+.figure-workbench-tabs-v1 .figure-gap-reset-item { background:white; border:1px solid #d6dfe6; border-radius:12px; font-size:13px; line-height:16px; min-width:19px; cursor:pointer; }
+.figure-workbench-tabs-v1 .figure-gap-reset-item:hover { background:#e4eef5; }
+.figure-workbench-tabs-v1 .figure-layout-measurements { margin:7px 0 0; border-top:1px solid #e1e9ee; padding-top:6px; font-size:11px; }
+.figure-workbench-tabs-v1 .figure-measure-overview { display:flex; flex-wrap:wrap; gap:7px; align-items:center; margin-bottom:4px; }
+.figure-workbench-tabs-v1 .figure-measure-row-list { display:flex; flex-wrap:wrap; gap:5px; }
+.figure-workbench-tabs-v1 .figure-measure-row { display:flex; flex-wrap:wrap; align-items:center; gap:5px; padding:3px 6px; border:1px solid #e0e6eb; border-radius:4px; background:#fafafa; }
+.figure-workbench-tabs-v1 .figure-measure-row.is-active { border-color:#95b8d0; background:#eff7fc; }
+.figure-workbench-tabs-v1 .figure-measure-spare { color:#39728c; }
+.figure-workbench-tabs-v1 .figure-measure-details { margin-top:5px; }
+.figure-workbench-tabs-v1 .figure-measure-details > summary { cursor:pointer; color:#355a6d; }
+.figure-workbench-tabs-v1 .figure-measure-panels { margin-top:5px; display:flex; flex-wrap:wrap; gap:5px; }
+.figure-workbench-tabs-v1 .figure-measure-panel { display:flex; flex-wrap:wrap; gap:5px; align-items:center; border:1px solid #e3e9ed; border-radius:4px; padding:4px 6px; font-size:11px; }
+
+/* The same drawing tools serve separate Graph- and Figure-owned canvases. */
+.figure-canvas-annotation-layer {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  overflow: visible; z-index: 60; pointer-events: none;
+}
+/* Figure shapes remain independently selectable. The transparent backdrop
+   receives pointer events only while a creation tool is armed. */
+.figure-canvas-annotation-layer .figure-ann-hit-surface { pointer-events: none; }
+.figure-canvas-annotation-layer .figure-ann-hit { pointer-events: stroke; }
+.figure-canvas-annotation-layer .figure-annotation-item text { pointer-events: visiblePainted; }
+.figure-canvas-annotation-layer :is(.figure-ann-hit,.figure-annotation-item text,.figure-ann-handle) {
+  touch-action: none;
+}
+.figure-canvas-annotation-layer.figure-ann-drawing .figure-ann-hit-surface {
+  pointer-events: all; cursor: crosshair; touch-action: none;
+}
+.figure-canvas-annotation-layer.figure-ann-drawing :is(.figure-ann-hit,.figure-annotation-item text,.figure-ann-handle) {
+  pointer-events: none;
+}
+.plot-follow[data-graph-annotation] .plot-panel {position: relative;}
+.graph-canvas-annotation-layer {
+  position: absolute; top: 12px; left: 12px;
+  width: var(--plot-device-width, 600px); height: var(--plot-device-height, 600px);
+  overflow: hidden; z-index: 60; pointer-events: none;
+}
+.graph-canvas-annotation-layer.figure-ann-active {
+  pointer-events: auto; cursor: crosshair; touch-action: none;
+}
+.graph-canvas-annotation-layer:not(.figure-ann-active) * {
+  pointer-events: none;
+}
+.figure-annotation-item {cursor: move;}
+.figure-annotation-item.selected {filter: drop-shadow(0 0 2px rgba(37,99,235,.35));}
+.figure-ann-handle {pointer-events: auto; cursor: crosshair;}
+.figure-annotation-palette {
+  position: absolute; top: 9px; right: 12px; z-index: 250;
+  width: max-content; max-width: min(300px, calc(100% - 20px));
+  background: rgba(255,255,255,.98); border: 1px solid #b7c7d1;
+  border-radius: 7px; padding: 6px; box-shadow: 0 3px 10px rgba(0,0,0,.16);
+  color: #23333e; font-size: 12px;
+}
+.figure-annotation-palette-header { display: flex; align-items: center; gap: 7px; justify-content: space-between; }
+.figure-annotation-palette-grip { cursor: grab; touch-action: none; user-select: none; padding: 3px 5px; color:#667; }
+.figure-annotation-toggle {padding:3px 7px; border:1px solid #d1dbe2; background:#f8fafc; border-radius:4px;}
+.figure-annotation-palette-body { margin-top: 6px; max-width: 270px; }
+.figure-annotation-tools { display:flex; flex-wrap: wrap; gap: 4px; max-width: 250px; }
+.figure-annotation-tools button {
+  min-width: 34px; height: 31px; padding: 1px 5px; font-weight: 600;
+  background: #fff; border: 1px solid #ced4da; border-radius: 4px;
+}
+.figure-annotation-tools button.active {background: #e3efff; border-color:#4082cf;}
+.figure-annotation-properties { border-top: 1px solid #e1e6eb; margin-top: 7px; padding-top: 5px; }
+.figure-annotation-properties label { display:flex; align-items:center; justify-content:space-between; margin-bottom:4px; gap:5px; font-weight:normal; }
+.figure-annotation-properties .figure-ann-text {width:180px; max-width: 180px; height:27px; padding:2px 4px; font-size:12px;}
+.figure-ann-props-line {display:flex; justify-content:space-between; align-items:center; gap:4px;}
+.figure-ann-props-line label {font-size:11px; flex-direction:column; gap:2px; align-items:start;}
+.figure-ann-props-line input[type="number"] {width:55px; height:27px; padding:2px 3px; font-size:12px;}
+.figure-ann-props-line input[type="color"] {width:35px; height:27px; padding:1px;}
+.figure-ann-foot-row input {width:65px; height:27px; padding:2px 3px; font-size:12px;}
+.figure-annotation-actions {display:flex;gap:5px;margin-top:6px;}
+.figure-annotation-actions button {border:1px solid #cbd5e1;background:#f8fafc;border-radius:4px;padding:4px 8px;}
+.figure-annotation-actions button:disabled {opacity:.45;}
+.figure-annotation-hint {color:#5b6775;line-height:1.35;max-width:245px;margin-top:6px;}

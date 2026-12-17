@@ -259,34 +259,6 @@ window.ggplotGuiEditorActivationGeneration = Number(window.ggplotGuiEditorActiva
 window.ggplotGuiClientEditingGraphName = window.ggplotGuiClientEditingGraphName || '';
 window.ggplotGuiClientEditorReady = window.ggplotGuiClientEditorReady || false;
 
-
-// Shared Style uses the same native color control as the Graph level slots.
-// Register it under the existing shared_style_edit_color Shiny input ID, so
-// selected Library items initialize their own value even before an edit.
-// No independent colour owner, hidden input, or additional save channel.
-(function ggplotGuiRegisterSharedStyleColor() {
-  if (!window.Shiny || !window.jQuery || !Shiny.inputBindings) return;
-  var binding = new Shiny.InputBinding();
-  binding.find = function(scope) {
-    return window.jQuery(scope).find('input.shared-style-native-color-input[type="color"]');
-  };
-  binding.getValue = function(el) { return el.value; };
-  binding.setValue = function(el, value) { el.value = String(value || '#E69F00'); };
-  binding.subscribe = function(el, callback) {
-    window.jQuery(el).on('change.sharedStyleNativeColor', function() { callback(); });
-  };
-  binding.unsubscribe = function(el) {
-    window.jQuery(el).off('.sharedStyleNativeColor');
-  };
-  binding.receiveMessage = function(el, data) {
-    if (data && data.value != null) {
-      this.setValue(el, data.value);
-      window.jQuery(el).trigger('change');
-    }
-  };
-  Shiny.inputBindings.register(binding, 'ggplot.sharedStyleNativeColor');
-})();
-
 // persistent level-control slot pools.
 // Each pool allocates ordinary browser controls in chunks of 50 and never
 // shrinks during the session. These controls are intentionally not Shiny input
@@ -669,51 +641,15 @@ document.addEventListener('pointerdown', ggplotGuiBrowserPatchMarkUserIntent, tr
 document.addEventListener('keydown', ggplotGuiBrowserPatchMarkUserIntent, true);
 document.addEventListener('input', ggplotGuiBrowserPatchMarkUserIntent, true);
 
-// Shared Style's linkage checkbox is rendered dynamically inside the persistent
-// Graph Editor. Workspace hide/show can unbind/rebind that checkbox and publish
-// a synthetic FALSE through Shiny even though the user never changed it. Route
-// only a trusted browser change into the Graph-owned binding state; ordinary
-// Shiny lifecycle echoes are deliberately ignored by the R binding observer.
-document.addEventListener('change', function(ev) {
-  if (!ev || ev.isTrusted !== true || !ev.target || !window.Shiny) return;
-  var id = String(ev.target.id || '');
-  if (!/^graph_editor_single-shared_style_enabled_[0-9a-f]+_ui\d+_ss\d+$/.test(id)) return;
-  var graphId = String(window.ggplotGuiClientEditingGraph || '');
-  if (!graphId || !window.ggplotGuiClientEditorReady) return;
-  Shiny.setInputValue('graph_editor_single-shared_style_enabled_user_change', {
-    graphId: graphId,
-    value: !!ev.target.checked,
-    controlId: id,
-    nonce: Date.now()
-  }, {priority:'event'});
-}, true);
-
-// Mapped Shared Style selectors and attribute checkboxes are user-intent
-// owned. Shiny's dynamic-input binding changes are not canonical edits.
-document.addEventListener('change', function(ev) {
-  if (!ev || ev.isTrusted !== true || !ev.target || !window.Shiny) return;
-  var el = ev.target;
-  if (!el.closest || !el.closest('.shared-style-graph-binding')) return;
-  var isAttributes = el.type === 'checkbox' &&
-    /^graph_editor_single-shared_style_attributes_[0-9a-f]+_ui\d+_ss\d+$/.test(String(el.name || ''));
-  var id = String(isAttributes ? el.name : (el.id || ''));
-  if (!/^graph_editor_single-shared_(?:style_attributes|bind_level|bind_axis|bind_legend)_[0-9a-f]+_ui\d+_ss\d+$/.test(id)) return;
-  if (!isAttributes && el.tagName !== 'SELECT') return;
-  var graphId = String(window.ggplotGuiClientEditingGraph || '');
-  if (!graphId || !window.ggplotGuiClientEditorReady) return;
-  var value = isAttributes ? Array.from(document.getElementsByName(id))
-    .filter(function(node) { return node.checked; })
-    .map(function(node) { return node.value; }) : el.value;
-  Shiny.setInputValue('graph_editor_single-shared_style_binding_user_change', {
-    graphId: graphId, controlId: id, value: value, nonce: Date.now()
-  }, {priority:'event'});
-}, true);
-
 function ggplotGuiBrowserPatchHasUserIntent(key) {
   return ggplotGuiPatchStateHasUserIntent(window.ggplotGuiBrowserPatchPoc || {}, key);
 }
 
 function ggplotGuiBrowserPatchSetControl(key, value) {
+  if (key === 'graph_annotations') {
+    window.dispatchEvent(new Event('graph-annotations-sync'));
+    return true;
+  }
   if (key === "editor_panels") {
     window.ggplotGuiGraphEditorUiState[window.ggplotGuiBrowserPatchPoc.graphId] = {open:value || {}};
     ggplotGuiRestoreEditorUiState(window.ggplotGuiBrowserPatchPoc.graphId, "");
@@ -815,6 +751,10 @@ function ggplotGuiBrowserPatchIsTextControl(key) {
   var tag = String(el.tagName || '').toLowerCase();
   if (tag === 'textarea') return true;
   if (tag !== 'input') return false;
+  // The fixed-color widget owns its displayed text and emits its normalized
+  // color through the existing Shiny binding, including Project palette picks.
+  // Treat that widget value as one atomic style edit, not a text draft.
+  if (key === 'mean_color_mode' && el.classList.contains('shiny-colour-input')) return false;
   if (ggplotGuiBrowserPatchIsSliderElement(el)) return false;
   var type = String(el.type || 'text').toLowerCase();
   return type === 'text' || type === 'search' || type === 'email' ||
@@ -1542,6 +1482,15 @@ window.ggplotGuiJumpToGraphSetting = function(id, sectionKey, inputId) {
   id = String(id || '');
   sectionKey = String(sectionKey || '');
   inputId = String(inputId || '');
+  // Existing Settings Manager descriptors still use the pre-layout section
+  // identity. Resolve only their navigation anchor; no setting/state changes.
+  if (sectionKey === 'axes-legend') {
+    if (inputId === 'title') sectionKey = 'title';
+    else if (/^y/.test(inputId)) sectionKey = 'axis-y';
+    else sectionKey = 'axis-x';
+  } else if (sectionKey === 'error-bars') {
+    sectionKey = 'appearance';
+  }
   if (!id) return false;
   if (ggplotGuiBrowserPatchDeferForTextBoundary(function() {
     window.ggplotGuiJumpToGraphSetting(id, sectionKey, inputId);
@@ -2059,6 +2008,7 @@ Shiny.addCustomMessageHandler('graph-client-edit-ready', function(msg) {
     // path that turned hydration events into BROWSER-PATCH traffic.
     ggplotGuiBrowserPatchReset(id, patchSeed, true);
     window.ggplotGuiBrowserPatchPoc.ready = !!(patchSeed && patchSeed.enabled);
+    window.dispatchEvent(new Event('graph-annotations-sync'));
     var rec = window.ggplotGuiClientGraphCatalog[id];
     window.ggplotGuiClientEditingGraphName = rec ? String(rec.name || id) : id;
 
@@ -2403,9 +2353,16 @@ function sendFigureColumnRatioEdit(el, commit) {
   var max = parseFloat(el.getAttribute('max'));
   if (isFinite(min)) value = Math.max(min, value);
   if (isFinite(max)) value = Math.min(max, value);
-  ggplotGuiFigureLayoutEditQueue('column_ratio:' + col, {
-    type: 'column_ratio', col: col, value: value
-  });
+  var row = parseInt($(el).attr('data-row'), 10);
+  if (isFinite(row) && row >= 1) {
+    ggplotGuiFigureLayoutEditQueue('row_column_ratio:' + row + ':' + col, {
+      type: 'row_column_ratio', row: row, col: col, value: value
+    });
+  } else {
+    ggplotGuiFigureLayoutEditQueue('column_ratio:' + col, {
+      type: 'column_ratio', col: col, value: value
+    });
+  }
 }
 
 function sendFigureGraphSizeEdit(el, type) {
@@ -2965,6 +2922,7 @@ Shiny.addCustomMessageHandler('set-plot-dimensions', function(msg) {
   if (!module || !isFinite(w) || !isFinite(h) || w <= 0 || h <= 0) return;
   module.setAttribute('data-device-width', String(w));
   module.setAttribute('data-device-height', String(h));
+  window.dispatchEvent(new Event('graph-annotations-sync'));
   requestAnimationFrame(function() { ggplotGuiUpdatePlotDisplayGeometry(module); });
 });
 
@@ -4120,6 +4078,68 @@ Shiny.addCustomMessageHandler('refresh-visible-graph-ui', function(msg) {
       projectSaveHandleProject = null;
       reportSaveDestinationAvailable(false, '', '');
       updateSaveDestinationStatus('');
+    });
+  }
+})();
+
+// candidate12: atomic, source-pair-bound live gap changes. One event owns the
+// Row/adjacent pair/amount at input time, so re-rendering a selector can never
+// apply an older number to the next pair. No secondary browser state.
+(function () {
+  var timer = null;
+  var sequence = 0;
+  function captureGap(input) {
+    if (!input || !input.isConnected) return null;
+    var area = input.closest('.figure-gap-live-controls');
+    if (!area) return null;
+    var row = area.querySelector('#figure_gap_target_row');
+    var pair = area.querySelector('#figure_gap_pair');
+    if (!row || !pair || !pair.value) return null;
+    var parts = pair.value.split('::');
+    var val = Number(input.value);
+    if (parts.length !== 2 || !parts[0] || !parts[1] || input.value.trim() === '' || !Number.isFinite(val) || val < 0 || val > 2000) return null;
+    // Capture the exact selection at the user's edit event, not after a
+    // debounce: switching Row/pair immediately cannot retarget the edit.
+    return {row: Number(row.value), left: parts[0], right: parts[1], extra: val};
+  }
+  function publishGap(payload) {
+    if (!payload || !window.Shiny) return;
+    payload.serial = ++sequence;
+    window.Shiny.setInputValue('figure_row_gap_live', payload, {priority: 'event'});
+  }
+  function scheduleGap(ev) {
+    var target = ev.target;
+    if (!target || target.id !== 'figure_gap_extra') return;
+    if (timer) clearTimeout(timer);
+    var payload = captureGap(target);
+    if (ev.type === 'change') {
+      publishGap(payload);
+      timer = null;
+    } else {
+      timer = setTimeout(function() { timer = null; publishGap(payload); }, 180);
+    }
+  }
+  document.addEventListener('input', scheduleGap, true);
+  document.addEventListener('change', scheduleGap, true);
+  document.addEventListener('click', function (ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest('.figure-gap-reset-item') : null;
+    if (!btn || !window.Shiny) return;
+    ev.preventDefault();
+    window.Shiny.setInputValue('figure_row_gap_reset', {
+      row: Number(btn.getAttribute('data-row')),
+      left: btn.getAttribute('data-left') || '',
+      right: btn.getAttribute('data-right') || '', serial: ++sequence
+    }, {priority:'event'});
+  });
+  if (window.Shiny && typeof window.Shiny.addCustomMessageHandler === 'function') {
+    window.Shiny.addCustomMessageHandler('figure-gap-input-restore', function (msg) {
+      var row = document.getElementById('figure_gap_target_row');
+      var pair = document.getElementById('figure_gap_pair');
+      var input = document.getElementById('figure_gap_extra');
+      if (!row || !pair || !input) return;
+      if (Number(row.value) !== Number(msg.row) || pair.value !== String(msg.left) + '::' + String(msg.right)) return;
+      input.value = String(msg.value);
+      // Restore is a server validation result, not a user edit: don't fire input.
     });
   }
 })();

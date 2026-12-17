@@ -1,0 +1,18 @@
+{
+  "bracketFoot": {"default":14,"min":0,"max":200},
+  "line": {
+    "points": [["x",0,"y",0],["x2",0,"y2",0]]
+  },
+  "bracket_h": {
+    "points": [["left",0,"y","foot"],["left",0,"y",0],["right",0,"y",0],["right",0,"y","foot"]],
+    "label": {"point":["midX",0,"y",-12],"anchor":"middle"}
+  },
+  "bracket_v": {
+    "points": [["x","foot","top",0],["x",0,"top",0],["x",0,"bottom",0],["x","foot","bottom",0]],
+    "label": {"point":["x",-10,"midY",0],"anchor":"end"}
+  },
+  "text": {
+    "points": [],
+    "label": {"point":["x",0,"y",0],"anchor":"middle"}
+  }
+}

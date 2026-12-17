@@ -270,7 +270,6 @@ function ggplotGuiInitGraphSettingsPopout(popout) {
     '.gsm-graph-title{display:flex;align-items:center;gap:6px;}',
     '.gsm-graph-select{margin:0;}',
     '.gsm-figure-head{display:inline-block;margin-left:4px;padding:1px 5px;border-radius:9px;background:#f7e6b6;color:#7a5a12;font-size:10px;font-weight:600;}',
-    '.gsm-shared-head,.gsm-shared{display:inline-block;margin-left:5px;padding:1px 5px;border-radius:9px;background:#d9edf7;color:#31708f;font-size:10px;font-weight:600;}',
     '.gsm-group th{position:sticky;left:0;z-index:5;background:#e9edf2;font-weight:700;text-align:left;}',
     '.gsm-diff-row .gsm-setting{box-shadow:inset 3px 0 0 #e6a23c;}',
     '.gsm-diff-badge{display:inline-block;margin-left:6px;padding:1px 5px;border-radius:9px;background:#fff1d6;color:#9a6300;font-size:10px;}',
@@ -329,14 +328,6 @@ function ggplotGuiInitGraphSettingsPopout(popout) {
       '\nを ' + targetIds.length + ' 件の ' + scopeLabel + ' へ反映しますか？';
     if (scope === 'figure') msg += '\n\nGraphStateは変更しません。';
     if (scope === 'both') msg += '\n\nGraphStateとFigure-owned stateの両方を更新します。';
-    var rowNow = (Array.isArray(payloadNow.rows) ? payloadNow.rows : []).find(function(r){ return String((r && r.path) || '') === String(source.path || ''); });
-    if (rowNow && Array.isArray(rowNow.shared)) {
-      var linkedTargets = targetIds.filter(function(id){
-        var idx = graphsNow.findIndex(function(g){ return String((g && g.id) || '') === id; });
-        return idx >= 0 && String(rowNow.shared[idx] || '') !== '';
-      });
-      if (linkedTargets.length) msg += '\n\nShared表示中の ' + linkedTargets.length + ' GraphはLibrary bindingを維持するため、後のLibrary更新でこの値が上書きされることがあります。';
-    }
     if (!popout.confirm(msg)) return;
     var mainWindow = ggplotGuiGraphSettingsMainWindow(popout);
     if (!mainWindow) return;
@@ -564,9 +555,6 @@ function ggplotGuiRenderGraphSettingsPopout() {
       var figHead = doc.createElement('span'); figHead.className = 'gsm-figure-head'; figHead.textContent = graph.figureEditable ? 'Figure' : 'Figure snapshot';
       figHead.title = graph.figureEditable ? 'Figure-owned GraphStateあり' : 'Figureには配置済みですがeditable stateがありません'; head.appendChild(figHead);
     }
-    if (graph && graph.sharedEnabled) {
-      var sharedHead = doc.createElement('span'); sharedHead.className = 'gsm-shared-head'; sharedHead.textContent = 'Shared ' + Number(graph.sharedLinks || 0); sharedHead.title = 'Shared Library binding数'; head.appendChild(sharedHead);
-    }
     th.appendChild(head); headRow.appendChild(th);
   });
   thead.appendChild(headRow); table.appendChild(thead);
@@ -594,7 +582,6 @@ function ggplotGuiRenderGraphSettingsPopout() {
     var figureRawValues = Array.isArray(row.figureRawValues) ? row.figureRawValues : [];
     var figureKeys = Array.isArray(row.figureKeys) ? row.figureKeys : [];
     var figureDiffers = Array.isArray(row.figureDiffers) ? row.figureDiffers : [];
-    var shared = Array.isArray(row.shared) ? row.shared : [];
     var editorJson = '{}'; try { editorJson = JSON.stringify(row.editor || {}); } catch(e) {}
     var sourceKey = null;
     if (source && String(source.path || '') === String(row.path || '') && sourceGraphIndex >= 0) {
@@ -630,9 +617,6 @@ function ggplotGuiRenderGraphSettingsPopout() {
         value.textContent = available ? String(displayValue == null ? '—' : displayValue) : 'snapshot / 値未取得';
         if (!available) value.classList.add('gsm-figure-unknown');
         value.title = row.canApply && available ? 'クリックして外部ウィンドウで編集' : value.textContent; line.appendChild(value);
-        if (origin === 'graph' && String(shared[index] || '')) {
-          var sharedBadge = doc.createElement('span'); sharedBadge.className = 'gsm-shared'; sharedBadge.textContent = 'Shared'; sharedBadge.title = 'Shared Library: ' + String(shared[index]); line.appendChild(sharedBadge);
-        }
         if (origin === 'graph') {
           var jump = doc.createElement('button'); jump.type = 'button'; jump.className = 'gsm-jump'; jump.textContent = '↗'; jump.title = 'このGraphの設定欄をメイン画面で開く';
           jump.setAttribute('data-graph-id', graphId); jump.setAttribute('data-section', String(row.section || '')); jump.setAttribute('data-input', String(row.input || '')); line.appendChild(jump);
