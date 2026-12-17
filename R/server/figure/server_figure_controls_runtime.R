@@ -101,10 +101,269 @@
     }
   })
 
+  # Keep the controls mounted while a gap is edited. Only a Row/pair change
+  # or a structural layout change rebuilds the inputs; live gap mutations
+  # update the canonical Figure layout without recreating numericInput.
+  output$figure_row_gap_controls <- renderUI({
+    figure_layout_ui_version()
+    st <- isolate(figure_layout_state())
+    if (!length(st)) return(NULL)
+    r0 <- suppressWarnings(as.integer(input$figure_gap_target_row %||% 1L)[1])
+    if (!is.finite(r0) || r0 < 1L || r0 > length(st)) r0 <- 1L
+    rows <- stats::setNames(as.character(seq_along(st)), paste0("Row ", seq_along(st)))
+    cells <- st[[r0]]$cells %||% list()
+    options <- character()
+    if (length(cells) >= 2L) for (j in seq_len(length(cells) - 1L)) {
+      a <- as.character(cells[[j]]$id %||% "")[1]
+      b <- as.character(cells[[j + 1L]]$id %||% "")[1]
+      if (!nzchar(a) || !nzchar(b)) next
+      lbl_a <- as.character(cells[[j]]$panel_label %||% "")[1]
+      lbl_b <- as.character(cells[[j + 1L]]$panel_label %||% "")[1]
+      if (!nzchar(lbl_a)) lbl_a <- paste0("Panel ", j)
+      if (!nzchar(lbl_b)) lbl_b <- paste0("Panel ", j + 1L)
+      options[[paste0(lbl_a, " – ", lbl_b)]] <- paste(a, b, sep="::")
+    }
+    chosen <- as.character(isolate(input$figure_gap_pair) %||% "")[1]
+    if (!length(options) || !chosen %in% unname(options)) chosen <- if (length(options)) unname(options)[[1]] else ""
+    saved <- figure_row_gap_pairs(st[[r0]])
+    amount <- 0
+    for (p in saved) if (identical(paste(p$left, p$right, sep="::"), chosen)) amount <- p$extra
+    div(
+      tags$strong("指定したPanel間だけ追加する余白"),
+      div(class = "figure-layout-basics figure-gap-live-controls",
+        selectInput("figure_gap_target_row", "Row", choices = rows,
+                    selected = as.character(r0), width = "105px"),
+        selectInput("figure_gap_pair", "隣接Panel", choices = options,
+                    selected = chosen, width = "175px"),
+        div(class = "figure-gap-live-editor",
+          numericInput("figure_gap_extra", "追加の余白 (px)",
+                       value = amount, min = 0, max = 2000, step = 2, width = "115px")
+        )
+      ),
+      tags$small(class="figure-gap-live-hint", "入力するとPreviewへ反映。0で解除。Graphのサイズは変更しません。"),
+      uiOutput("figure_row_gap_selected_status"),
+      uiOutput("figure_gap_policy_hint"),
+      uiOutput("figure_row_gap_summary")
+    )
+  })
+
+  # This is a single atomic browser event (Row, source pair, amount).
+  # It cannot write an old numeric value to the newly selected pair when
+  # renderUI replaces a Row's inputs. No separate draft or fallback state.
+  observeEvent(input$figure_row_gap_live, {
+    if (project_load_action_blocked("figure-row-gap")) return()
+    if (!identical(isolate(figure_requested_layout_mode()), "row") ||
+        !identical(isolate(figure_requested_column_scope()), "row")) return()
+    event <- input$figure_row_gap_live
+    rr <- suppressWarnings(as.integer(event$row %||% NA_integer_)[1])
+    a <- as.character(event$left %||% "")[1]
+    b <- as.character(event$right %||% "")[1]
+    extra <- suppressWarnings(as.numeric(event$extra %||% NA_real_)[1])
+    if (!is.finite(extra) || extra < 0 || extra > 2000) return()
+    st <- isolate(figure_layout_state())
+    if (!is.finite(rr) || rr < 1L || rr > length(st)) return()
+    proposed <- figure_set_row_gap_extra(st, rr, a, b, extra)
+    if (identical(proposed, st)) return()
+    if (identical(isolate(figure_requested_size_mode()), "fixed") && extra > 0) {
+      # Never squeeze the drawn Graph to make room for a custom gap.
+      sizes <- isolate(figure_source_sizes())
+      ovs <- isolate(figure_requested_overrides())
+      cw <- isolate(figure_requested_width()); ch <- isolate(figure_requested_height())
+      gx <- isolate(figure_requested_gap_x()); gy <- isolate(figure_requested_gap_y())
+      basis <- isolate(figure_requested_size_basis())
+      old_geo <- figure_fixed_basis_layout_geometry(st, sizes, ovs, cw, ch, gx, gy,
+                                                     size_basis=basis, column_scope="row")
+      new_geo <- figure_fixed_basis_layout_geometry(proposed, sizes, ovs, cw, ch, gx, gy,
+                                                     size_basis=basis, column_scope="row")
+      scale_map <- function(geo) stats::setNames(vapply(geo$rects %||% list(), function(z) {
+        sc <- suppressWarnings(as.numeric(z$basis_scale %||% 1)[1]); if (!is.finite(sc)) 1 else sc
+      }, numeric(1)), vapply(geo$rects %||% list(), function(z) as.character(z$key %||% ""), character(1)))
+      before <- scale_map(old_geo); after <- scale_map(new_geo)
+      compare <- intersect(names(before), names(after))
+      if (length(compare) && any(after[compare] < before[compare] - 1e-6)) {
+        previous <- 0
+        for (z in figure_row_gap_pairs(st[[rr]])) if (identical(z$left,a) && identical(z$right,b)) previous <- z$extra
+        session$sendCustomMessage("figure-gap-input-restore", list(row=rr, left=a, right=b, value=previous))
+        showNotification("Fixed Canvasの幅が不足します。Graphを縮めないため余白を適用しません。Canvas幅を広げてください。",
+                         type="warning", duration=6)
+        return()
+      }
+    }
+    figure_layout_state(proposed)
+    # Do not bump the layout editor UI version: re-mounting would discard focus and
+    # can overwrite an in-progress edit with a stale server value.
+  }, ignoreInit=TRUE)
+
+  observeEvent(input$figure_row_gap_reset, {
+    if (project_load_action_blocked("figure-row-gap-reset")) return()
+    msg <- input$figure_row_gap_reset
+    rr <- suppressWarnings(as.integer(msg$row %||% NA_integer_)[1])
+    a <- as.character(msg$left %||% "")[1]
+    b <- as.character(msg$right %||% "")[1]
+    st <- isolate(figure_layout_state())
+    if (!is.finite(rr) || rr < 1L || rr > length(st)) return()
+    proposed <- figure_set_row_gap_extra(st, rr, a, b, 0)
+    if (identical(proposed, st)) return()
+    figure_layout_state(proposed)
+    # Update the visible number only if its selection is exactly the same pair.
+    selected_row <- suppressWarnings(as.integer(isolate(input$figure_gap_target_row) %||% -1L)[1])
+    selected_pair <- as.character(isolate(input$figure_gap_pair) %||% "")[1]
+    if (identical(selected_row, rr) && identical(selected_pair, paste(a,b,sep="::"))) {
+      updateNumericInput(session, "figure_gap_extra", value=0)
+    }
+  }, ignoreInit=TRUE)
+
+  output$figure_row_gap_selected_status <- renderUI({
+    st <- figure_layout_state()
+    if (!length(st)) return(NULL)
+    rr <- suppressWarnings(as.integer(input$figure_gap_target_row %||% 1L)[1])
+    pair <- as.character(input$figure_gap_pair %||% "")[1]
+    if (!is.finite(rr) || rr < 1L || rr > length(st)) return(NULL)
+    extra <- 0
+    for (p in figure_row_gap_pairs(st[[rr]])) {
+      if (identical(paste(p$left,p$right,sep="::"),pair)) extra <- p$extra
+    }
+    base <- suppressWarnings(as.numeric(figure_requested_gap_x())[1])
+    if (!is.finite(base)) base <- 12
+    tags$small(class="figure-gap-result",
+      paste0("選択中の隙間：基本 ", round(base,1), " + 追加 ", round(extra,1), " = ", round(base+extra,1), " px"))
+  })
+
+  output$figure_gap_policy_hint <- renderUI({
+    if (!identical(figure_requested_size_mode(), "auto")) return(NULL)
+    policy <- figure_requested_autofit_policy()
+    if (identical(policy, "live")) return(NULL)
+    tags$small(class="text-warning",
+      if (identical(policy,"lock"))
+        "Auto更新が固定です。変更をPreviewへ反映するにはAuto更新を『手動更新』か『常時追従』へ切り替えてください。"
+      else "Auto更新が手動です。変更をPreviewへ反映するには『再計算』を押してください。")
+  })
+
+  output$figure_row_gap_summary <- renderUI({
+    st <- figure_layout_state()
+    used <- list()
+    for (rr in seq_along(st)) {
+      pairs <- figure_row_gap_pairs(st[[rr]])
+      for (item in pairs) {
+        cells <- st[[rr]]$cells %||% list()
+        labels <- vapply(seq_along(cells), function(k) {
+          label <- as.character(cells[[k]]$panel_label %||% "")[1]
+          if (!nzchar(label)) paste0("P", k) else label
+        }, character(1))
+        ids <- vapply(cells, function(z) as.character(z$id %||% "")[1], character(1))
+        il <- match(item$left,ids); ir <- match(item$right,ids)
+        if (!is.finite(il) || !is.finite(ir)) next
+        used[[length(used)+1L]] <- tags$span(class="figure-gap-applied-chip",
+          paste0("Row ",rr," · ", labels[[il]],"–",labels[[ir]]," +",round(item$extra,1),"px"),
+          tags$button(type="button", class="figure-gap-reset-item", `data-row`=rr,
+                      `data-left`=item$left, `data-right`=item$right,
+                      title="この追加余白を解除", "×")
+        )
+      }
+    }
+    div(class="figure-gap-applied-summary",
+        tags$small(class="figure-gap-applied-heading", "現在の追加余白"),
+        if (!length(used)) tags$small(class="text-muted", "設定なし")
+        else div(class="figure-gap-applied-list", used))
+  })
+
+  # Read-only figures use the same geometry object as the Preview and export.
+  # Show the Row footprint and available space without changing Figure layout.
+  output$figure_layout_measurements <- renderUI({
+    if (!isTRUE(figure_workspace_active()) ||
+        !identical(figure_requested_layout_mode(), "row") ||
+        !identical(figure_requested_column_scope(), "row")) return(NULL)
+    geo <- figure_geometry()
+    st <- figure_requested_layout()
+    if (!length(st)) return(NULL)
+    mode <- figure_requested_size_mode()
+    chosen <- suppressWarnings(as.integer(input$figure_gap_target_row %||% 1L)[1])
+    if (!is.finite(chosen) || chosen < 1L || chosen > length(st)) chosen <- 1L
+    num <- function(x, default=NA_real_) {
+      y <- suppressWarnings(as.numeric(x %||% NA_real_)[1]); if (is.finite(y)) y else default
+    }
+    fmt <- function(x) if (is.finite(x)) format(round(x,1),trim=TRUE,scientific=FALSE) else "–"
+    rows <- geo$rows %||% list()
+    if (identical(mode,"auto") && length(rows)) {
+      max_w <- max(vapply(rows,function(r) num(r$width,0),numeric(1)))
+      row_chips <- lapply(rows, function(r) {
+        rw <- num(r$width,0)
+        div(class = paste("figure-measure-row", if (identical(as.integer(r$row),chosen)) "is-active" else ""),
+          tags$span(paste0("Row ",r$row)),
+          tags$strong(paste0(fmt(rw)," × ",fmt(num(r$height))," px")),
+          tags$span(class="figure-measure-spare",paste0("差 +",fmt(max(0,max_w-rw))))
+        )
+      })
+    } else {
+      row_chips <- lapply(seq_along(st), function(rr) {
+        parts <- Filter(function(r) identical(as.integer(r$row %||% 0L), as.integer(rr)), geo$rects %||% list())
+        if (!length(parts)) return(NULL)
+        xmin <- min(vapply(parts,function(r)num(r$x,0),numeric(1)))
+        xmax <- max(vapply(parts,function(r)num(r$x,0)+num(r$width,0),numeric(1)))
+        hh <- max(vapply(parts,function(r)num(r$height,0),numeric(1)))
+        div(class=paste("figure-measure-row",if(rr==chosen) "is-active" else ""),
+          tags$span(paste0("Row ",rr)), tags$strong(paste0(fmt(xmax-xmin)," × ",fmt(hh)," px")))
+      })
+    }
+    div(class="figure-layout-measurements",
+      div(class="figure-measure-overview",tags$strong("Figureサイズ"),
+        tags$span(paste0(fmt(num(geo$canvas_width))," × ",fmt(num(geo$canvas_height))," px"))),
+      div(class="figure-measure-row-list", row_chips),
+      tags$small(class="text-muted",
+        if (identical(mode,"auto")) "差 = 最も幅広いRowとの差（追加余白の絶対上限ではありません）。"
+        else "Fixed Canvas：Rowの枠内に配置。余白追加時のGraph縮小は許可しません。"))
+  })
+
+  # Static <details> owns its open/closed state; only the content updates.
+  # This prevents an open dimension inspector from collapsing on every gap edit.
+  output$figure_layout_measurement_panels <- renderUI({
+    if (!isTRUE(figure_workspace_active()) ||
+        !identical(figure_requested_layout_mode(), "row") ||
+        !identical(figure_requested_column_scope(), "row")) return(NULL)
+    geo <- figure_geometry()
+    st <- figure_requested_layout()
+    if (!length(st)) return(NULL)
+    chosen <- suppressWarnings(as.integer(input$figure_gap_target_row %||% 1L)[1])
+    if (!is.finite(chosen) || chosen < 1L || chosen > length(st)) chosen <- 1L
+    num <- function(x, default=NA_real_) {
+      y <- suppressWarnings(as.numeric(x %||% NA_real_)[1]); if (is.finite(y)) y else default
+    }
+    fmt <- function(x) if (is.finite(x)) format(round(x,1),trim=TRUE,scientific=FALSE) else "–"
+    rects <- Filter(function(r) identical(as.integer(r$row %||% 0L),chosen), geo$rects %||% list())
+    sources <- figure_source_sizes()
+    panels <- lapply(rects, function(rect) {
+      id <- as.character(rect$id %||% "")[1]
+      cells <- st[[chosen]]$cells %||% list()
+      col <- as.integer(rect$col %||% 0L)
+      if (col < 1L || col > length(cells)) return(NULL)
+      lab <- as.character(cells[[col]]$panel_label %||% "")[1]
+      if (!nzchar(lab)) lab <- paste0("P",col)
+      sz <- sources[[id]] %||% list()
+      div(class="figure-measure-panel",
+        tags$strong(lab),
+        tags$span(title="元GraphのPlot領域",paste0("Plot ",fmt(num(sz$panel_width)),"×",fmt(num(sz$panel_height)))),
+        tags$span(title="Figureで実際に描画されるGraph全体",paste0("表示 ",fmt(num(rect$content_width)),"×",fmt(num(rect$content_height)))),
+        tags$span(title="Panel外枠（配置計算に使用）",paste0("枠 ",fmt(num(rect$width)),"×",fmt(num(rect$height)))))
+    })
+    div(class="figure-measure-panels",panels,
+      tags$small(class="text-muted","Plotは元の軸領域、表示はGraph全体、枠はFigureの配置領域。単位はFigure内部のpxです。"))
+  })
+
+  output$figure_row_gap_warning <- renderUI({
+    if (!isTRUE(figure_workspace_active()) ||
+        !identical(figure_requested_size_mode(), "fixed") ||
+        !identical(figure_requested_column_scope(), "row") ||
+        !identical(figure_requested_layout_mode(), "row")) return(NULL)
+    geo <- figure_geometry()
+    warning <- as.character(geo$row_gap_warning %||% "")[1]
+    if (!nzchar(warning)) return(NULL)
+    tags$div(class = "alert alert-warning", warning)
+  })
+
   output$figure_column_ratio_controls <- renderUI({
     st <- figure_layout_state()
     if (!length(st)) return(NULL)
-    figure_shared_column_ratio_controls(st)
+    figure_shared_column_ratio_controls(st, figure_requested_column_scope(), figure_selected_row())
   })
 
   output$figure_layout_editor <- renderUI({
@@ -340,7 +599,7 @@
       tags$details(
         class="figure-inline-help",
         tags$summary("移動ルール"),
-        tags$p(class="help-block", "Panel label・Slot幅・Row構造はその場に残し、Graph/Asset本体とGraph表示サイズを移動します。Crop / free legend / Inset / Figure個別編集はsourceに追従します。")
+        tags$p(class="help-block", "Panel label・Slot幅・Row構造はその場に残し、Graph/Asset本体とGraph表示サイズを移動します。Crop / free legend / Inset / Figure個別編集と、Graphから取り込んだ注釈は移動に追従します。")
       ),
       if (!isTRUE(row_mode)) tags$p(class="text-warning", "並び替えはRow layoutで使用します。Free layoutではPanelをドラッグしてください。"),
       div(
@@ -406,7 +665,7 @@
     for (edit in edits) {
       if (!is.list(edit)) next
       typ <- as.character(edit$type %||% "")[1]
-      if (!typ %in% c("row_height", "column_ratio", "graph_width", "graph_height")) next
+      if (!typ %in% c("row_height", "column_ratio", "row_column_ratio", "graph_width", "graph_height")) next
       tr <- figure_apply_layout_edit_state(
         st, edit,
         valid_graph_ids = valid_graph_ids,
@@ -734,6 +993,25 @@
     bump_figure_layout_ui()
     diag_log("FIGURE-REORDER", paste0("action=undo previous=", prev$action %||% "", " selected_key=", key), id=if (nzchar(id)) id else NULL)
     verify_figure_reorder_after_flush(restored, key, id, "undo")
+  }, ignoreInit=TRUE)
+
+  observeEvent(input$figure_bulk_panel_label_apply, {
+    if (project_load_action_blocked("figure-bulk-panel-label")) return()
+    size <- input$figure_bulk_panel_label_size
+    if (!is.numeric(size) || length(size) != 1L || !is.finite(size) || size < 1) {
+      showNotification("文字サイズは1以上を指定してください。", type="warning")
+      return()
+    }
+    edited <- figure_resize_panel_labels(isolate(figure_layout_state()), size)
+    if (!length(edited$changed)) {
+      showNotification("変更するパネルはありません。", type="message", duration=2)
+      return()
+    }
+    figure_layout_state(edited$layout)
+    figure_geometry_revision(isolate(figure_geometry_revision()) + 1L)
+    for (id in edited$changed) bump_figure_panel_display_revision(id)
+    sync_figure_inspector()
+    showNotification("パネルラベルの文字サイズを適用しました。", type="message", duration=3)
   }, ignoreInit=TRUE)
 
   observeEvent(input$figure_position_reset, {
@@ -1418,89 +1696,6 @@
     }
     sync_figure_inspector()
     diag_log("FIGURE-OVERRIDE", "action=reset-to-inherit", id=id)
-  }, ignoreInit=TRUE)
-
-  copy_figure_style_fields <- function(from_ov, to_ov) {
-    out <- modifyList(figure_default_override(), to_ov %||% list())
-    src <- modifyList(figure_default_override(), from_ov %||% list())
-    out$appearance <- src$appearance
-    for (nm in c("legend","legend_title","legend_background","legend_gap","legend_x","legend_y","legend_free_x","legend_free_y",
-                 "legend_free_anchor","legend_free_auto","legend_free_origin","legend_source_origin","legend_source_x","legend_source_y","legend_last_side","legend_detach_snapshot")) out[[nm]] <- src[[nm]]
-    out
-  }
-
-  observeEvent(input$figure_copy_style_to, {
-    from_id <- as.character(isolate(figure_selected_graph() %||% ""))
-    target_key <- as.character(isolate(input$figure_style_target %||% ""))
-    to_id <- figure_layout_source_at_key(isolate(figure_layout_state()), target_key)
-    if (!nzchar(from_id) || !nzchar(to_id) || identical(from_id, to_id)) return()
-    if (to_id %in% names(isolate(figure_external_assets()))) {
-      showNotification("Appearance/Legendコピー先は内部Graphにしてください。", type="warning"); return()
-    }
-    drafts <- isolate(figure_override_drafts())
-    old_to <- drafts[[to_id]] %||% figure_default_override(to_id)
-    new_to <- copy_figure_style_fields(drafts[[from_id]], old_to)
-    drafts[[to_id]] <- new_to
-    cls <- figure_override_change_class(old_to, new_to)
-    hold_display <- FALSE
-    if (exists("figure_legend_materializer_on_override_change", mode = "function", inherits = TRUE)) {
-      hold_display <- isTRUE(figure_legend_materializer_on_override_change(
-        to_id, old_to, new_to, reason = "copy-style"
-      ))
-    }
-    bump_figure_commit_edit_revisions(to_id, old_to, new_to)
-    figure_override_drafts(drafts)
-    if (!isTRUE(hold_display)) {
-      if (cls %in% c("GRAPH_GEOMETRY","FIGURE_GEOMETRY")) {
-        figure_geometry_revision(isolate(figure_geometry_revision()) + 1L)
-      }
-      figure_requested_overrides(
-        if (exists("figure_visible_requested_overrides", mode = "function", inherits = TRUE)) {
-          figure_visible_requested_overrides(drafts)
-        } else drafts
-      )
-      bump_figure_panel_display_revision(to_id)
-    } else {
-      diag_log("FIGURE-LEGEND-MATERIALIZE", "display-hold reason=copy-style", id=to_id)
-    }
-    diag_log("FIGURE-OVERRIDE", paste0("action=copy-style target=", to_id), id=from_id)
-  }, ignoreInit=TRUE)
-
-  observeEvent(input$figure_copy_style_all, {
-    from_id <- as.character(isolate(figure_selected_graph() %||% ""))
-    if (!nzchar(from_id) || from_id %in% names(isolate(figure_external_assets()))) return()
-    drafts <- isolate(figure_override_drafts())
-    requested <- isolate(figure_requested_overrides())
-    meta <- isolate(graph_meta())
-    geom_changed <- FALSE
-    display_changed <- character(0)
-    for (to_id in as.character(meta$id)) {
-      if (!identical(to_id, from_id)) {
-        old_to <- drafts[[to_id]] %||% figure_default_override(to_id)
-        new_to <- copy_figure_style_fields(drafts[[from_id]], old_to)
-        drafts[[to_id]] <- new_to
-        cls <- figure_override_change_class(old_to, new_to)
-        hold_display <- FALSE
-        if (exists("figure_legend_materializer_on_override_change", mode = "function", inherits = TRUE)) {
-          hold_display <- isTRUE(figure_legend_materializer_on_override_change(
-            to_id, old_to, new_to, reason = "copy-style-all"
-          ))
-        }
-        bump_figure_commit_edit_revisions(to_id, old_to, new_to)
-        if (!isTRUE(hold_display)) {
-          requested[[to_id]] <- new_to
-          if (cls %in% c("GRAPH_GEOMETRY","FIGURE_GEOMETRY")) geom_changed <- TRUE
-          if (!identical(cls, "NONE")) display_changed <- c(display_changed, to_id)
-        } else {
-          diag_log("FIGURE-LEGEND-MATERIALIZE", "display-hold reason=copy-style-all", id=to_id)
-        }
-      }
-    }
-    figure_override_drafts(drafts)
-    figure_requested_overrides(requested)
-    if (geom_changed) figure_geometry_revision(isolate(figure_geometry_revision()) + 1L)
-    for (to_id in unique(display_changed)) bump_figure_panel_display_revision(to_id)
-    diag_log("FIGURE-OVERRIDE", "action=copy-style-all-internal", id=from_id)
   }, ignoreInit=TRUE)
 
   observeEvent(input$figure_apply_to_source, {

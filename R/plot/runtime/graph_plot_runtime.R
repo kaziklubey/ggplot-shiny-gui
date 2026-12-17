@@ -2,15 +2,6 @@
   # Plot builder
   # ============================================================
 
-  # Y-axis tick sequence helper
-  y_break_values <- function(ymin, ymax) {
-    manual_y_break_values(
-      ymin, ymax,
-      graph_appearance_value("y_breaks_step", input$y_breaks_step),
-      graph_appearance_value("y_breaks_auto", input$y_breaks_auto)
-    )
-  }
-
 make_plot <- reactive({
     build_generation <- as.integer(isolate(graph_editor_activation_generation()) %||% 0L)
     shiny::req(graph_activation_current(build_generation))

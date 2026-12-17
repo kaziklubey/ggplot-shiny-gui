@@ -43,7 +43,7 @@ figure_fixed_common_target <- function(intervals, tolerance = 1e-7) {
   lower
 }
 
-figure_fixed_alignment_targets <- function(fixed_rects, natural_by_key, fit_plan, layout, overrides = list()) {
+figure_fixed_alignment_targets <- function(fixed_rects, natural_by_key, fit_plan, layout, overrides = list(), column_scope = "shared") {
   col_intervals <- list(); row_intervals <- list()
   for (ii in seq_along(fixed_rects)) {
     fr <- fixed_rects[[ii]]
@@ -58,7 +58,10 @@ figure_fixed_alignment_targets <- function(fixed_rects, natural_by_key, fit_plan
 
     if (identical(as.character(ov$align_h %||% "center")[1], "center")) {
       z <- figure_fixed_alignment_interval(fr, nr, sc, ov, "x")
-      if (!is.null(z)) col_intervals[[as.character(fr$col)]] <- c(col_intervals[[as.character(fr$col)]] %||% list(), list(z))
+      if (!is.null(z)) {
+        key <- if (identical(column_scope, "row")) paste(fr$row, fr$col, sep = ":") else as.character(fr$col)
+        col_intervals[[key]] <- c(col_intervals[[key]] %||% list(), list(z))
+      }
     }
     if (identical(as.character(ov$align_v %||% "center")[1], "center")) {
       z <- figure_fixed_alignment_interval(fr, nr, sc, ov, "y")

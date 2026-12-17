@@ -37,6 +37,23 @@ graph_plot_type_specs <- function() {
   )
 }
 
+graph_x_title_visibility_choices <- function() {
+  c("グラフ種類に合わせる" = "auto", "表示" = "show", "非表示" = "hide")
+}
+
+graph_x_title_visibility_normalize <- function(x) {
+  mode <- as.character(graph_state_scalar(x, "show"))[1]
+  if (mode %in% unname(graph_x_title_visibility_choices())) mode else "show"
+}
+
+graph_x_title_visible <- function(plot_type, mode) {
+  switch(graph_x_title_visibility_normalize(mode),
+    auto = !plot_type %in% c("bar", "box"),
+    show = TRUE,
+    hide = FALSE
+  )
+}
+
 graph_plot_type_ids <- function() {
   names(graph_plot_type_specs())
 }

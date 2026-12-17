@@ -36,9 +36,9 @@
   }
 
   # Shared data-derived choices/values; no full scalar snapshot or replay plan.
-  graph_browser_direct_data_context <- function(cfg) {
+  graph_browser_direct_data_context <- function(cfg,
+      mapping_plan = isolate(graph_mapping_replay_plan())) {
     values <- list()
-    mapping_plan <- isolate(graph_mapping_replay_plan())
     choices <- list()
     option_records <- function(x, labels = NULL) {
       x <- as.character(x %||% character(0))
@@ -69,7 +69,11 @@
       values$external_ymax_col <- as.character(mapping_plan$external_ymax %||% "")[1]
       values$reshape_columns <- as.character(mapping_plan$reshape_columns %||% character(0))
 
-      choices$xvar <- option_records(cols)
+      x_choices <- as.character(mapping_plan$x_choices %||% cols)
+      scatter <- identical(graph_state_scalar(cfg$plot$type, "line"), "scatter")
+      choices$xvar <- if (scatter) prepend_options(list(list(
+        label = if (length(x_choices)) "X軸に使う数値列を選択" else "候補なし（別の数値列が必要）",
+        value = "")), x_choices) else option_records(x_choices)
       choices$yvar <- option_records(nums)
       choices$colorvar <- prepend_options(list(list(label = "使わない（固定）", value = "")), cols)
       choices$shapevar <- prepend_options(list(

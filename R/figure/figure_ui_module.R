@@ -138,8 +138,26 @@ figureLayoutPrimaryControlsUI <- function() {
         "figure_title_align", "Graph title整列",
         choices = c("なし" = "none"), selected = "none", width = "1px"
       )),
+      selectInput("figure_column_scope", "列幅の扱い",
+        choices = c("全Rowで共有" = "shared", "Rowごとに独立" = "row"),
+        selected = "shared", width = "152px"),
+      conditionalPanel(
+        condition = "input.figure_column_scope == 'row' && input.figure_size_mode == 'auto' && input.figure_layout_mode == 'row'",
+        selectInput("figure_row_align", "Rowの位置",
+          choices = c("左揃え" = "left", "中央揃え" = "center", "右揃え" = "right"),
+          selected = "left", width = "110px")
+      ),
       numericInput("figure_gap_x", "Panel横間隔 (px)", value = 12, min = 0, step = 2, width = "100px"),
       numericInput("figure_gap_y", "Panel縦間隔 (px)", value = 12, min = 0, step = 2, width = "100px")
+    ),
+    conditionalPanel(
+      condition = "input.figure_column_scope == 'row' && input.figure_layout_mode == 'row'",
+      div(class = "figure-layout-track-controls",
+          uiOutput("figure_row_gap_controls"), uiOutput("figure_row_gap_warning"),
+          uiOutput("figure_layout_measurements"),
+          tags$details(class="figure-measure-details",
+            tags$summary("選択RowのGraph寸法を確認"),
+            uiOutput("figure_layout_measurement_panels")))
     ),
     conditionalPanel(
       condition = "input.figure_size_mode == 'fixed' && input.figure_layout_mode == 'row'",
@@ -148,7 +166,7 @@ figureLayoutPrimaryControlsUI <- function() {
     tags$details(
       class = "figure-layout-inline-help",
       tags$summary("整列基準の説明"),
-      tags$p("Panel本体を揃える場合はPanel基準を使用します。軸ラベル等は周辺予約として吸収し、外側凡例を共通整列余白へ含めるかを明示できます。Fixedでは列幅比は全Row共通のcolumn track、行高さ比は全Figure共通のrow trackとして扱います。")
+      tags$p("Panel本体・軸・外側凡例をどこまで整列に含めるか指定できます。列幅は従来の全Row共通、またはRowごとに独立を選べます。AutoのRow別配置はGraphの実寸を保ち、短いRowを左右・中央に配置します。FixedのRow別列幅はRowごとに比率を指定します。")
     )
   )
 }
@@ -229,77 +247,7 @@ figureColorBatchModalUI <- function() {
     )
   )
 }
-# Legacy modal definitions retained for project migration / dormant callbacks.
-# No launcher is present in the redesigned Figure/Graph UI.
-figureSharedStyleNewModalUI <- function() {
-  modalDialog(
-    title = "新しい共通スタイル",
-    size = "s",
-    easyClose = TRUE,
-    footer = tagList(
-      actionButton("figure_common_library_new_cancel", "戻る", class = "btn-default"),
-      actionButton("shared_style_add", "追加", class = "btn-primary")
-    ),
-    div(
-      class = "shared-style-new-modal",
-      textInput("shared_style_new_display", "名前", value = "", placeholder = "例: Control", width = "100%"),
-      selectInput(
-        "shared_style_new_kind", "用途",
-        choices = c("群・条件" = "level", "軸ラベル" = "axis_label", "凡例タイトル" = "legend_title"),
-        selected = "level", width = "180px"
-      ),
-      tags$p(class = "help-block", "追加後に色・形・線などを編集できます。")
-    )
-  )
-}
 
-figureSharedStyleLibraryModalUI <- function() {
-  modalDialog(
-    title = "共通スタイルを管理",
-    size = "l",
-    easyClose = TRUE,
-    footer = tagList(
-      actionButton("figure_common_library_back_semantic", "群・条件の設定へ", class = "btn-default"),
-      modalButton("閉じる")
-    ),
-    div(
-      class = "figure-common-workspace-modal figure-common-library-workspace",
-      div(
-        class = "figure-common-modal-intro",
-        tags$strong("複数Graphで共通に使う名前と見た目を管理します。"),
-        tags$span(" ここで変更してもFigureは自動では変わりません。Figure側は『群・条件を揃える』から明示的に適用します。")
-      ),
-      div(
-        class = "shared-style-library-workspace-grid",
-        div(
-          class = "shared-style-library-nav-pane",
-          div(
-            class = "shared-style-library-list-heading",
-            tags$strong("共通スタイル一覧"),
-            actionButton("figure_common_library_new", "＋ 新しいスタイル", class = "btn-sm btn-primary")
-          ),
-          uiOutput("shared_style_summary"),
-          tags$hr(),
-          div(
-            class = "shared-style-portable-row",
-            fileInput("shared_style_import", "スタイルを読み込む", accept = c("application/json", ".json"), multiple = FALSE, width = "100%"),
-            downloadButton("download_shared_style", "スタイルを書き出す")
-          )
-        ),
-        div(
-          class = "shared-style-library-editor-pane",
-          div(class = "figure-common-card-title", tags$strong("選択中のスタイルを編集")),
-          uiOutput("shared_style_selector"),
-          uiOutput("shared_style_editor"),
-          div(
-            class = "shared-style-editor-delete-row",
-            actionButton("shared_style_delete", "このスタイルを削除", class = "btn-sm btn-danger")
-          )
-        )
-      )
-    )
-  )
-}
 figureAdvancedSettingsModalUI <- function() {
   modalDialog(
     title = "詳細設定",
@@ -317,6 +265,16 @@ figureAdvancedSettingsModalUI <- function() {
 figureCommonDrawerPaneUI <- function() {
   div(
     class = "figure-common-drawer-pane",
+    div(
+      class = "figure-common-subsection",
+      div(class = "figure-common-inline-heading", tags$strong("パネルラベル")),
+      div(
+        class = "figure-common-apply-row",
+        numericInput("figure_bulk_panel_label_size", "文字サイズ", value = 18,
+                     min = 1, step = 1, width = "110px"),
+        actionButton("figure_bulk_panel_label_apply", "全パネルに適用", class = "btn-sm btn-primary")
+      )
+    ),
     div(
       class = "figure-common-target-card",
       div(class = "figure-common-target-heading", tags$strong("対象Graph"), tags$span("読込済みのGraphから選択")),
@@ -433,6 +391,44 @@ figureTopExportUI <- function() {
         class = "top-export-note",
         "線・点・文字をPowerPoint上で編集可能"
       )
+    )
+  )
+}
+
+annotationPaletteUI <- function() {
+  foot <- figure_annotation_geometry_spec$bracketFoot
+  div(class="figure-annotation-palette", `data-annotation-palette`="true",
+    div(class="figure-annotation-palette-header",
+      tags$span(class="figure-annotation-palette-grip", title="ドラッグで移動", "⋮⋮"),
+      tags$strong("注釈"),
+      tags$button(type="button", class="figure-annotation-toggle", `aria-expanded`="false", "✎ 開く")
+    ),
+    div(class="figure-annotation-palette-body", style="display:none;",
+      div(class="figure-annotation-tools",
+        tags$button(type="button", `data-ann-tool`="select", title="選択・移動", "↖"),
+        tags$button(type="button", `data-ann-tool`="line", title="直線（ドラッグ、Shiftで45°ずつ固定）", "─"),
+        tags$button(type="button", `data-ann-tool`="bracket_h", title="横ブラケット（ドラッグ）", "┌─┐"),
+        tags$button(type="button", `data-ann-tool`="bracket_v", title="縦ブラケット（ドラッグ）", "]"),
+        tags$button(type="button", `data-ann-tool`="text", title="文字（クリック）", "T"),
+        tags$button(type="button", `data-ann-tool`="star", title="アスタリスク（クリック）", "*")
+      ),
+      div(class="figure-annotation-properties",
+        tags$label("文字", tags$input(type="text", class="figure-ann-text", maxlength="120", value="*", placeholder="* / ** / p = ...")),
+        div(class="figure-ann-props-line",
+          tags$label("色", tags$input(type="color", class="figure-ann-color", value="#222222")),
+          tags$label("線幅", tags$input(type="number", class="figure-ann-stroke", value="2", min="0.5", max="15", step="0.5")),
+          tags$label("文字", tags$input(type="number", class="figure-ann-font", value="22", min="5", max="120", step="1"))
+        ),
+        div(class="figure-ann-foot-row", hidden=NA,
+          tags$label("ブラケットの足の長さ", tags$input(type="number", class="figure-ann-foot",
+            value=foot$default, min=foot$min, max=foot$max, step="1", inputmode="decimal"))
+        ),
+        div(class="figure-annotation-actions",
+          tags$button(type="button", class="figure-ann-rotate", title="選択中の図形を90度回す", "↻ 90°"),
+          tags$button(type="button", class="figure-ann-delete", title="選択中の注釈を削除", "削除")
+        )
+      ),
+      div(class="figure-annotation-hint", "線とブラケットはドラッグ。直線はShiftで水平・垂直・斜め45°に固定。文字はクリックで配置。")
     )
   )
 }

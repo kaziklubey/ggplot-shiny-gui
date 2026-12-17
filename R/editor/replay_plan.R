@@ -11,7 +11,7 @@ graph_replay_value_changed <- function(old, new) {
 }
 
 graph_style_replay_branches <- function(previous, target, full = FALSE) {
-  keys <- c("shared_library", "color_styles", "fill_none_styles", "linetype_styles",
+  keys <- c("color_styles", "fill_none_styles", "linetype_styles",
     "shape_styles", "series_styles", "regression_styles", "raw_group_colors",
     "orders", "legend_titles", "legend_item_labels", "level_labels")
   timing <- isTRUE(getOption("ggplot.gui.style_pool_diag", FALSE))

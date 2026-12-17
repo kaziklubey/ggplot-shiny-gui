@@ -121,10 +121,62 @@ figure_pptx_ph_with_dml_stable <- function(doc, value, location, diag = NULL,
   stop("PowerPoint DrawingML placeholder insertion failed without a condition.")
 }
 
+# Record scaled objects at the 1x device size used for SVG. DrawingML then
+# applies one uniform transform to the editable primitives, instead of
+# re-laying out fixed-size margins, fonts and legends on a smaller viewport.
+figure_pptx_panel_recorder <- function(state, fw, fh, dw, dh, left, top, page_name) {
+  function(grob, cx, cy, ww, hh, scale, crop, clip_box) {
+    if (abs(scale - 1) < 1e-8) {
+      return(figure_draw_plot_grob_cropped(grob, cx, cy, ww, hh, crop, clip_box, pptx_draw_grob))
+    }
+    nw <- ww * fw / scale
+    nh <- hh * fh / scale
+    if (nw > dw || nh > dh) stop("PPTXのGraph原寸が記録領域を超えています。")
+    sx <- (dw - nw) / 2
+    sy <- (dh - nh) / 2
+    tx <- (cx - ww/2) * fw
+    ty <- (1 - cy - hh/2) * fh
+    # Clip to the visible Figure (and to the requested crop, if any)
+    # in scratch coordinates. Passing the entire original slide as a clip
+    # would put its edge outside the device at small panel scales.
+    xlim <- c(0, fw)
+    ylim <- c(0, fh)
+    if (is.list(clip_box)) {
+      xlim <- c(max(0,(clip_box$x-clip_box$width/2)*fw),
+                min(fw,(clip_box$x+clip_box$width/2)*fw))
+      ylim <- c(max(0,(1-clip_box$y-clip_box$height/2)*fh),
+                min(fh,(1-clip_box$y+clip_box$height/2)*fh))
+    }
+    xlim <- pmin(dw, pmax(0, sx+(xlim-tx)/scale))
+    ylim <- pmin(dh, pmax(0, sy+(ylim-ty)/scale))
+    if (diff(xlim) <= 0 || diff(ylim) <= 0) return(invisible(FALSE))
+    clip_box <- list(x=mean(xlim)/dw, y=1-mean(ylim)/dh,
+                     width=diff(xlim)/dw, height=diff(ylim)/dh)
+    crop$enabled <- TRUE
+    # Markers are export-owned delimiters. The packaging pass must remove all
+    # markers and place the record or abort before delivering the file.
+    n <- length(state$scale_jobs) + 1L
+    mark <- paste0(state$scale_prefix, n)
+    state$scale_jobs[[n]] <- list(
+      start=paste0(mark, "_B"), end=paste0(mark, "_E"), scale=scale,
+      dx=(left+tx-scale*(left+sx))*914400,
+      dy=(top+ty-scale*(top+sy))*914400
+    )
+    j <- state$scale_jobs[[n]]
+    grid::upViewport(0L)
+    on.exit({ grid::upViewport(0L); grid::downViewport(page_name) }, add=TRUE)
+    grid::grid.text(j$start, x=.5, y=.5, gp=grid::gpar(fontsize=6))
+    figure_draw_plot_grob_cropped(grob, (sx+nw/2)/dw, 1-(sy+nh/2)/dh, nw/dw, nh/dh,
+                                  crop, clip_box, pptx_draw_grob, crop_clip="inherit")
+    grid::grid.text(j$end, x=.5, y=.5, gp=grid::gpar(fontsize=6))
+    invisible(TRUE)
+  }
+}
+
 figure_write_pptx_editable <- function(path, layout, canvas_w, canvas_h, overrides, plots, exports,
                                        gap_x = 12, gap_y = 12, rects = NULL,
                                        external_assets = list(), inset_snapshots = list(),
-                                       persisted_previews = list(), reference_res = 120,
+                                       persisted_previews = list(), annotations = list(), reference_res = 120,
                                        diag = NULL) {
   pptx_editable_require()
 
@@ -169,12 +221,25 @@ figure_write_pptx_editable <- function(path, layout, canvas_w, canvas_h, overrid
 
   draw_state <- new.env(parent = emptyenv())
   draw_state$summary <- NULL
+  draw_state$scale_jobs <- list()
+  draw_state$scale_prefix <- paste0("FIGURE_RECORD_", basename(tempfile()), "_")
+  # Vector scratch coordinates do not affect the final slide size. The
+  # Figure itself is always drawn at the original top-left and its own size.
+  record_w <- 56
+  record_h <- 56
+  page_name <- "app-pptx-figure-canvas"
+  page <- grid::viewport(x=0, y=1, just=c("left","top"),
+                         width=figure_w_in/record_w, height=figure_h_in/record_h,
+                         clip="on", name=page_name)
+  draw_panel <- figure_pptx_panel_recorder(draw_state, figure_w_in, figure_h_in,
+                                            record_w, record_h, left_in, top_in, page_name)
 
   # rvg::dml() captures this expression together with its local environment.
   # ph_with() opens the DrawingML graphics device and evaluates it there.
   # figure_draw_to_device() already owns the exact Preview/export rect geometry.
   editable_figure <- rvg::dml(
     code = {
+      draw_state$scale_jobs <- list()
       emit_diag(
         "DRAW-BEGIN",
         paste0(
@@ -188,7 +253,9 @@ figure_write_pptx_editable <- function(path, layout, canvas_w, canvas_h, overrid
         rects = rects,
         external_assets = external_assets,
         inset_snapshots = inset_snapshots,
-        persisted_previews = persisted_previews
+        persisted_previews = persisted_previews,
+        annotations = annotations,
+        draw_grob = pptx_draw_grob, draw_panel = draw_panel, page = page
       )
       emit_diag(
         "DRAW-END",
@@ -204,7 +271,7 @@ figure_write_pptx_editable <- function(path, layout, canvas_w, canvas_h, overrid
 
   loc <- officer::ph_location(
     left = left_in, top = top_in,
-    width = figure_w_in, height = figure_h_in,
+    width = record_w, height = record_h,
     newlabel = "ggplot-editable-figure"
   )
   doc <- withCallingHandlers(
@@ -256,7 +323,8 @@ figure_write_pptx_editable <- function(path, layout, canvas_w, canvas_h, overrid
   # shapes, so flatten only our identity-transform wrapper after officer has
   # written the pptx. This keeps the visual geometry while exposing the child
   # DrawingML shapes directly on the slide.
-  flatten <- pptx_flatten_editable_groups(tmp, label_prefix = "ggplot-editable-")
+  flatten <- pptx_flatten_editable_groups(tmp, label_prefix = "ggplot-editable-",
+                                          scale_jobs = draw_state$scale_jobs)
   pptx_commit_temp_export(tmp, path)
 
   summary$pptx_editable <- TRUE

@@ -88,7 +88,7 @@ figure_fixed_fit_plan <- function(fixed_rects, natural_by_key, layout, overrides
   list(rect_group = rect_group, group_fits = group_fits)
 }
 
-figure_fixed_fit_rect <- function(fr, nr, gkey, fit_scale, layout, source_sizes, overrides, size_basis, alignment_targets = list()) {
+figure_fixed_fit_rect <- function(fr, nr, gkey, fit_scale, layout, source_sizes, overrides, size_basis, alignment_targets = list(), column_scope = "shared") {
   id <- as.character(fr$id %||% "")
   if (!nzchar(id) || !is.list(nr) || is.null(gkey)) return(fr)
 
@@ -112,7 +112,8 @@ figure_fixed_fit_rect <- function(fr, nr, gkey, fit_scale, layout, source_sizes,
   nat_content_top <- figure_fixed_num(nr$content_top, 0)
 
   if (identical(as.character(ov$align_h %||% "center")[1], "center")) {
-    shared_left <- figure_fixed_num((alignment_targets$column_left %||% list())[[as.character(fr$col)]], NA_real_)
+    key <- if (identical(column_scope, "row")) paste(fr$row, fr$col, sep = ":") else as.character(fr$col)
+    shared_left <- figure_fixed_num((alignment_targets$column_left %||% list())[[key]], NA_real_)
     anchor_left <- nat_content_left + figure_fixed_num(nr$basis_left, NA_real_)
     if (is.finite(shared_left) && is.finite(anchor_left)) {
       base_x <- shared_left - anchor_left * fit_scale
@@ -176,11 +177,13 @@ figure_fixed_basis_layout_geometry <- function(layout, source_sizes = list(), ov
                                                canvas_w = 1600, canvas_h = 1000,
                                                gap_x = 12, gap_y = 12,
                                                size_basis = "panel_legend",
-                                               title_align = c("none", "row_top")) {
+                                               title_align = c("none", "row_top"),
+                                               column_scope = "shared",
+                                               .check_row_gap = TRUE) {
   layout <- figure_reindex_layout(layout)
   size_basis <- figure_normalize_alignment_basis(size_basis)
   title_align <- match.arg(title_align)
-  fixed_rects <- figure_layout_rects(layout, canvas_w, canvas_h, gap_x, gap_y)
+  fixed_rects <- figure_layout_rects(layout, canvas_w, canvas_h, gap_x, gap_y, column_scope = column_scope)
   if (!length(fixed_rects)) {
     return(list(rects=list(), rows=list(), content_width=canvas_w, content_height=canvas_h,
                 canvas_width=canvas_w, canvas_height=canvas_h, outer_margin=0, fixed_basis_fit=TRUE))
@@ -189,11 +192,12 @@ figure_fixed_basis_layout_geometry <- function(layout, source_sizes = list(), ov
   natural_geo <- figure_auto_layout_geometry(
     layout, source_sizes, overrides,
     gap_x = 0, gap_y = 0, outer_margin = 0, size_basis = size_basis,
-    title_align = title_align
+    title_align = title_align, column_scope = column_scope
   )
   natural_by_key <- figure_fixed_natural_by_key(natural_geo)
   fit_plan <- figure_fixed_fit_plan(fixed_rects, natural_by_key, layout, overrides, size_basis)
-  alignment_targets <- figure_fixed_alignment_targets(fixed_rects, natural_by_key, fit_plan, layout, overrides)
+  alignment_targets <- figure_fixed_alignment_targets(fixed_rects, natural_by_key, fit_plan, layout, overrides,
+                                                     column_scope = column_scope)
 
   for (ii in seq_along(fixed_rects)) {
     fr <- fixed_rects[[ii]]
@@ -205,16 +209,47 @@ figure_fixed_basis_layout_geometry <- function(layout, source_sizes = list(), ov
     fit_scale <- figure_fixed_num(fit_plan$group_fits[[gkey]], 1)
     fixed_rects[[ii]] <- figure_fixed_fit_rect(
       fr, nr, gkey, fit_scale, layout, source_sizes, overrides, size_basis,
-      alignment_targets = alignment_targets
+      alignment_targets = alignment_targets, column_scope = column_scope
     )
   }
 
-  list(
+  result <- list(
     rects = fixed_rects, rows = list(),
     content_width = as.numeric(canvas_w), content_height = as.numeric(canvas_h),
     canvas_width = as.numeric(canvas_w), canvas_height = as.numeric(canvas_h),
     outer_margin = 0, fixed_basis_fit = TRUE
   )
+
+  if (isTRUE(.check_row_gap) && identical(column_scope, "row") &&
+      any(vapply(layout, function(row) sum(figure_row_gap_extras(row)) > 0, logical(1)))) {
+    # A previously authored gap can become too wide after changing Canvas
+    # dimensions or switching Auto -> Fixed. Never silently shrink Graphs to
+    # satisfy that added gap: use the legacy no-extra-gap geometry and tell the
+    # UI that the requested extra space is temporarily not accommodated.
+    baseline_layout <- lapply(layout, function(row) { row$gap_pairs <- list(); row })
+    baseline <- figure_fixed_basis_layout_geometry(
+      baseline_layout, source_sizes, overrides, canvas_w, canvas_h,
+      gap_x, gap_y, size_basis, title_align, column_scope,
+      .check_row_gap = FALSE
+    )
+    scales <- function(geo) {
+      zz <- geo$rects %||% list()
+      stats::setNames(vapply(zz, function(r) {
+        k <- suppressWarnings(as.numeric(r$fixed_basis_fit_scale %||% 1)[1])
+        if (is.finite(k)) k else 1
+      }, numeric(1)), vapply(zz, function(r) as.character(r$key %||% ""), character(1)))
+    }
+    b <- scales(baseline); g <- scales(result)
+    comparable <- intersect(names(b), names(g))
+    if (length(comparable) && any(g[comparable] < b[comparable] - 1e-6)) {
+      baseline$row_gap_suppressed <- TRUE
+      baseline$row_gap_warning <- paste0(
+        "Fixed Canvasの幅が不足するため、Row別の追加余白は適用していません。",
+        "Graphの描画サイズを維持するにはCanvas幅を増やしてください。")
+      return(baseline)
+    }
+  }
+  result
 }
 
 # when Auto-fit is Manual/Lock, freeze rectangle geometry but

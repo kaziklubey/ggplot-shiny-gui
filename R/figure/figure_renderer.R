@@ -83,7 +83,7 @@ figure_legend_grob_asset <- function(p, reference_res = 120, preferred_origin = 
   on.exit({
     if (!closed && identical(grDevices::dev.cur(), dev_id)) try(grDevices::dev.off(), silent = TRUE)
   }, add = TRUE, after = FALSE)
-  gt <- tryCatch(ggplot2::ggplotGrob(p), error = function(e) NULL)
+  gt <- tryCatch(app_plot_grob(p), error = function(e) NULL)
   sel <- figure_select_guide_box_grob(gt, preferred_origin = preferred_origin)
   if (!is.list(sel) || is.null(sel$grob)) return(NULL)
 
@@ -197,7 +197,7 @@ figure_plot_svg_text <- function(p, width_px, height_px, reference_res = 120) {
         try(grDevices::dev.off(), silent = TRUE)
       }
     }, add = TRUE)
-    print(p)
+    app_draw_static_plot(p)
     grDevices::dev.off()
     closed <- TRUE
     TRUE

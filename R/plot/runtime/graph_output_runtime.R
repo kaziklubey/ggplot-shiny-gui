@@ -19,6 +19,12 @@
   # Legendやタイトル等はpanel外側へ追加され、Legendを消しても軸長は変わらない。
   # Geometry has one owner and one invalidation key: accepted RenderState.
   # Gate changes control consumers; they do not invalidate completed geometry.
+  output$y_break_status <- renderUI({
+    if (!graph_editor_profile_has(editor_profile, "full_shell")) return(NULL)
+    status <- as.character(attr(make_plot(), "app_y_axis_break_status") %||% "")[1]
+    if (nzchar(status)) tags$p(class = "help-block text-warning", role = "status", status)
+  })
+
   panel_sized_plot <- reactive({
     shiny::req(plot_build_revision() > 0L)
     isolate(apply_fixed_panel_size(
@@ -56,6 +62,7 @@
         id = session$ns("plot_follow"),
         class = "plot-follow",
         `data-follow` = "true",
+        `data-graph-annotation` = "true",
         style = sprintf(
           "--plot-device-width:%dpx; --plot-device-height:%dpx;",
           as.integer(round(initial_plot_width_px)),
@@ -82,11 +89,17 @@
                   "plot",
                   width = paste0(as.integer(round(initial_plot_width_px)), "px"),
                   height = paste0(as.integer(round(initial_plot_height_px)), "px")
-                )
+                ),
+                tags$svg(class = "graph-canvas-annotation-layer",
+                  xmlns = "http://www.w3.org/2000/svg", preserveAspectRatio = "none",
+                  viewBox = sprintf("0 0 %d %d", as.integer(round(initial_plot_width_px)),
+                    as.integer(round(initial_plot_height_px))),
+                  `data-annotation-geometry` = figure_annotation_geometry_json)
               )
             )
           )
-        )
+        ),
+        annotationPaletteUI()
       )
     )
     })

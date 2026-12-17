@@ -10,7 +10,6 @@ library(svglite)
 library(colourpicker)
 library(jsonlite)
 library(ggbeeswarm)
-library(ggbreak)
 library(ggh4x)
 
 library(officer)

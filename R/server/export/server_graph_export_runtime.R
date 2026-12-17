@@ -67,7 +67,7 @@
           try(grDevices::dev.off(), silent = TRUE)
         }
       }, add = TRUE)
-      suppressWarnings(print(p))
+      suppressWarnings(app_draw_static_plot(p))
       grDevices::dev.off()
       svg_closed <- TRUE
       norm <- export_text_normalize_utf8_file(path)

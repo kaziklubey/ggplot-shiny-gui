@@ -115,7 +115,7 @@
     if (!all(vapply(entries, function(e) is.list(e) && is.list(e$state %||% e), logical(1)))) {
       stop("GraphStateを読み取れません。")
     }
-    list(entries = entries, shared_style = shared_style_normalize_library((cfg$shared_style %||% list())$library %||% NULL))
+    list(entries = entries)
   }
 
   graph_import_pending <- reactiveVal(NULL)
@@ -171,16 +171,10 @@
     owner <- graph_single_owner()
     if (nzchar(owner) && graph_single_ready(owner)) graph_single_commit("before-project-graph-import")
     imported <- character(0)
-    lib <- pending$shared_style
     for (old_id in ids) {
       ent <- pending$entries[[old_id]]
       st <- ent$state %||% ent
-      st <- tryCatch({
-        st <- shared_style_normalize_graph_state(st)
-        st <- shared_style_apply_to_graph_state(st, lib)
-        st$style$shared_library <- shared_style_default_binding()
-        graph_state_prepare_replay_snapshot(st)
-      }, error = function(e) NULL)
+      st <- tryCatch(graph_state_prepare_replay_snapshot(st), error = function(e) NULL)
       if (!is.list(st)) next
       name <- as.character(ent$name %||% "Imported Graph")[1]
       if (!nzchar(name)) name <- "Imported Graph"

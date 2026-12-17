@@ -195,9 +195,8 @@ figure_apply_y_range_override <- function(p, app) {
   # semantics can be represented exactly.
   if (!is.finite(ymin) || !is.finite(ymax) || ymin >= ymax) return(p)
 
-  # Do not layer a new coord_cartesian() on top of ggbreak/special coordinates.
-  cls <- c(class(p), unlist(lapply(p$scales$scales %||% list(), class), use.names = FALSE))
-  if (any(grepl("ggbreak", cls, ignore.case = TRUE))) return(p)
+  # A broken axis uses its Graph-owned pair of already-validated ranges.
+  if (is.list(attr(p, "app_y_break", exact = TRUE))) return(p)
   coord <- p$coordinates
   if (is.null(coord) || !inherits(coord, "CoordCartesian")) return(p)
   coord2 <- tryCatch(ggplot2::ggproto(NULL, coord), error = function(e) NULL)

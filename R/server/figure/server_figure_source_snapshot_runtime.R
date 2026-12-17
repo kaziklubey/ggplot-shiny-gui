@@ -265,7 +265,15 @@ figure_source_snapshot_run_job <- function(job) {
   ok <- isTRUE(snapshot_ready_figure_editor(job$id, job$state, payload = payload))
   if (ok) {
     if (isTRUE(job$import_editor_state)) {
+      former <- isolate(figure_edit_states())[[job$id]]$annotations
       seed_figure_editor_from_source(job$id, job$state, reason = job$reason, reload_editor = TRUE)
+      if (length(job$state$annotations)) {
+        tryCatch(figure_copy_graph_annotations(job$id, job$state$annotations, former),
+          error = function(e) {
+            diag_log("FIGURE-ANNOTATION-IMPORT", conditionMessage(e), id=job$id)
+            showNotification("Graphは読み込めましたが、注釈を取り込めませんでした。", type="warning")
+          })
+      }
     }
   }
   ok

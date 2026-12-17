@@ -3,7 +3,7 @@
 
 figure_draw_plot_grob_cropped <- function(grob, cx, cy, ww, hh,
                                           crop = figure_default_crop(),
-                                          clip_box = NULL) {
+                                          clip_box = NULL, draw_grob = grid::grid.draw, crop_clip = "off") {
   cr <- figure_crop_fractions(list(crop = crop))
   if (isTRUE(cr$enabled) && is.list(clip_box)) {
     bx <- suppressWarnings(as.numeric(clip_box$x %||% NA_real_)[1])
@@ -21,9 +21,9 @@ figure_draw_plot_grob_cropped <- function(grob, cx, cy, ww, hh,
         x = 0.5 + (cx - bx) / bw,
         y = 0.5 + (cy - by) / bh,
         width = ww / bw, height = hh / bh,
-        just = c("center", "center"), clip = "off"
+        just = c("center", "center"), clip = crop_clip
       ))
-      grid::grid.draw(grob)
+      draw_grob(grob)
       grid::popViewport(2)
       return(invisible(TRUE))
     }
@@ -36,7 +36,7 @@ figure_draw_plot_grob_cropped <- function(grob, cx, cy, ww, hh,
     x = cx, y = cy, width = ww, height = hh,
     just = c("center", "center"), clip = "off"
   ))
-  grid::grid.draw(grob)
+  draw_grob(grob)
   grid::popViewport()
   invisible(TRUE)
 }
@@ -44,7 +44,7 @@ figure_draw_plot_grob_cropped <- function(grob, cx, cy, ww, hh,
 
 
 figure_extract_legend_grob <- function(p, preferred_origin = NULL) {
-  gt <- tryCatch(ggplot2::ggplotGrob(p), error = function(e) NULL)
+  gt <- tryCatch(app_plot_grob(p), error = function(e) NULL)
   sel <- figure_select_guide_box_grob(gt, preferred_origin = preferred_origin)
   if (is.list(sel)) sel$grob else NULL
 }
@@ -156,7 +156,8 @@ figure_svg_snapshot_grob <- function(svg_text, width, height) {
   grid::rasterGrob(conv$raster, width = grid::unit(1, "npc"), height = grid::unit(1, "npc"), interpolate = FALSE)
 }
 
-figure_draw_persisted_svg_panel <- function(preview, ov, rect, canvas_w, canvas_h, draw_legend = FALSE) {
+figure_draw_persisted_svg_panel <- function(preview, ov, rect, canvas_w, canvas_h, draw_legend = FALSE,
+                                            draw_grob = grid::grid.draw) {
   sp <- tryCatch(figure_persisted_spec_for_rect(preview, rect, ov), error = function(e) NULL)
   if (is.null(sp)) return(NULL)
   body_svg <- as.character(sp$persisted_svg %||% "")[1]
@@ -184,7 +185,7 @@ figure_draw_persisted_svg_panel <- function(preview, ov, rect, canvas_w, canvas_
     (full_left + sp$width/2)/canvas_w,
     1-(full_top + sp$height/2)/canvas_h,
     sp$width/canvas_w, sp$height/canvas_h,
-    crop=ov$crop, clip_box=clip_box
+    crop=ov$crop, clip_box=clip_box, draw_grob=draw_grob
   )
 
   legend_job <- NULL
@@ -209,13 +210,13 @@ figure_draw_persisted_svg_panel <- function(preview, ov, rect, canvas_w, canvas_
       just=c("center","center"), clip="off"
     ))
     if (identical(legend_job$background, "white")) grid::grid.rect(gp=grid::gpar(fill="white", col=NA))
-    grid::grid.draw(legend_job$grob)
+    draw_grob(legend_job$grob)
     grid::popViewport()
   }
   list(sp=sp, legend_job=legend_job)
 }
 
-figure_export_plot_spec <- function(p_raw, ov, ex, rect) {
+figure_export_plot_spec <- function(p_raw, ov, ex, rect, whole_scale = FALSE) {
   if (is.null(p_raw)) return(NULL)
   render_ov <- figure_layer_source_override(ov)
   anchor_base <- tryCatch(figure_plot_for_scale(p_raw, render_ov, ex, 1), error=function(e) NULL)
@@ -239,7 +240,7 @@ figure_export_plot_spec <- function(p_raw, ov, ex, rect) {
       sp <- tryCatch(figure_fit_cached_geometry(anchor_base, rect, ov), error=function(e) NULL)
       if (is.null(sp)) return(NULL)
       sc <- suppressWarnings(as.numeric(sp$scale %||% 1)[1]); if (!is.finite(sc) || sc <= 0) sc <- 1
-      combined_scaled <- tryCatch(figure_plot_for_scale(p_raw, render_ov, ex, sc), error=function(e) NULL)
+      combined_scaled <- if (whole_scale) anchor_base else tryCatch(figure_plot_for_scale(p_raw, render_ov, ex, sc), error=function(e) NULL)
       if (is.null(combined_scaled) || is.null(combined_scaled$plot)) return(NULL)
       sp$plot <- combined_scaled$plot
       return(list(sp=sp, legend_asset=NULL, detach_fallback=TRUE))
@@ -256,7 +257,7 @@ figure_export_plot_spec <- function(p_raw, ov, ex, rect) {
     sp <- tryCatch(figure_fit_cached_geometry(body_base, rect, ov), error=function(e) NULL)
     if (is.null(sp)) return(NULL)
     sc <- suppressWarnings(as.numeric(sp$scale %||% 1)[1]); if (!is.finite(sc) || sc <= 0) sc <- 1
-    body_scaled <- tryCatch(figure_plot_for_scale(p_raw, body_ov, ex, sc), error=function(e) NULL)
+    body_scaled <- if (whole_scale) body_base else tryCatch(figure_plot_for_scale(p_raw, body_ov, ex, sc), error=function(e) NULL)
     if (is.null(body_scaled) || is.null(body_scaled$plot)) return(NULL)
     sp$plot <- body_scaled$plot
 
@@ -281,14 +282,15 @@ figure_export_plot_spec <- function(p_raw, ov, ex, rect) {
   sp <- tryCatch(figure_fit_cached_geometry(anchor_base, rect, ov), error=function(e) NULL)
   if (is.null(sp)) return(NULL)
   sc <- suppressWarnings(as.numeric(sp$scale %||% 1)[1]); if (!is.finite(sc) || sc <= 0) sc <- 1
-  rendered <- tryCatch(figure_plot_for_scale(p_raw, render_ov, ex, sc), error=function(e) NULL)
+  rendered <- if (whole_scale) anchor_base else tryCatch(figure_plot_for_scale(p_raw, render_ov, ex, sc), error=function(e) NULL)
   if (is.null(rendered) || is.null(rendered$plot)) return(NULL)
   sp$plot <- rendered$plot
   list(sp=sp, legend_asset=NULL)
 }
 
-figure_draw_detached_legend_plot <- function(p_raw, ov, ex, rect, canvas_w, canvas_h, draw_legend = TRUE) {
-  prepared <- figure_export_plot_spec(p_raw, ov, ex, rect)
+figure_draw_detached_legend_plot <- function(p_raw, ov, ex, rect, canvas_w, canvas_h, draw_legend = TRUE,
+                                             draw_grob = grid::grid.draw, draw_panel = NULL) {
+  prepared <- figure_export_plot_spec(p_raw, ov, ex, rect, whole_scale = is.function(draw_panel))
   if (!is.list(prepared) || !is.list(prepared$sp) || is.null(prepared$sp$plot)) return(NULL)
   sp <- prepared$sp
   asset <- prepared$legend_asset
@@ -311,18 +313,18 @@ figure_draw_detached_legend_plot <- function(p_raw, ov, ex, rect, canvas_w, canv
       width=rect$width/canvas_w, height=clip_h/canvas_h
     )
   }
-  figure_draw_plot_grob_cropped(
-    ggplot2::ggplotGrob(sp$plot),
+  figure_draw_export_panel(
+    draw_panel, app_plot_grob(sp$plot),
     (ml + sp$width/2)/canvas_w,
     1-(mt + sp$height/2)/canvas_h,
-    sp$width/canvas_w, sp$height/canvas_h,
-    crop=ov$crop, clip_box=clip_box
+    sp$width/canvas_w, sp$height/canvas_h, sp$scale,
+    crop=ov$crop, clip_box=clip_box, draw_grob=draw_grob
   )
 
   job <- list(
     grob=lg, x=pos$x, y=pos$y,
     width=leg$width, height=leg$height,
-    background=figure_detached_legend_background_mode(ov)
+    background=figure_detached_legend_background_mode(ov), scale=sp$scale
   )
   if (isTRUE(draw_legend)) {
     grid::pushViewport(grid::viewport(
@@ -333,7 +335,7 @@ figure_draw_detached_legend_plot <- function(p_raw, ov, ex, rect, canvas_w, canv
     if (identical(job$background, "white")) {
       grid::grid.rect(gp=grid::gpar(fill="white", col=NA))
     }
-    grid::grid.draw(lg)
+    draw_grob(lg)
     grid::popViewport()
   }
   list(sp=sp, legend_job=job)
@@ -349,12 +351,27 @@ figure_export_inset_record <- function(owner_id, source_id, inset_snapshots = li
   list()
 }
 
+figure_draw_export_panel <- function(draw_panel, grob, cx, cy, ww, hh, scale,
+                                     crop = figure_default_crop(), clip_box = NULL,
+                                     draw_grob = grid::grid.draw) {
+  if (is.function(draw_panel)) {
+    draw_panel(grob, cx, cy, ww, hh, scale, crop, clip_box)
+  } else {
+    figure_draw_plot_grob_cropped(grob, cx, cy, ww, hh, crop, clip_box, draw_grob)
+  }
+}
+
 figure_draw_to_device <- function(layout, canvas_w, canvas_h, overrides, plots, exports,
                                   gap_x = 12, gap_y = 12, rects = NULL,
                                   external_assets = list(), inset_snapshots = list(),
-                                  persisted_previews = list()) {
+                                  persisted_previews = list(), annotations = list(),
+                                  draw_grob = grid::grid.draw, draw_panel = NULL, page = NULL) {
   if (is.null(rects)) rects <- figure_layout_rects(layout, canvas_w, canvas_h, gap_x, gap_y)
   grid::grid.newpage()
+  if (!is.null(page)) {
+    grid::pushViewport(page)
+    on.exit(grid::popViewport(), add=TRUE)
+  }
   # F1-4 export follows the same visual layer order as Preview. Graph/Inset
   # bodies are emitted first; detached legends then labels are drawn in later
   # passes so a neighbour Graph can never cover a Figure-layer legend/label.
@@ -403,7 +420,7 @@ figure_draw_to_device <- function(layout, canvas_w, canvas_h, overrides, plots, 
       # This branch is export-only and never mutates Figure or Graph state.
       persisted_export <- tryCatch(
         figure_draw_persisted_svg_panel(
-          persisted_previews[[id]], ov, rect, canvas_w, canvas_h, draw_legend=FALSE
+          persisted_previews[[id]], ov, rect, canvas_w, canvas_h, draw_legend=FALSE, draw_grob=draw_grob
         ),
         error=function(e) NULL
       )
@@ -418,15 +435,15 @@ figure_draw_to_device <- function(layout, canvas_w, canvas_h, overrides, plots, 
       detached_export <- NULL
       if (figure_legend_is_detached(ov)) {
         detached_export <- tryCatch(
-          figure_draw_detached_legend_plot(p_loaded, ov, ex, rect, canvas_w, canvas_h, draw_legend=FALSE),
-          error=function(e) NULL
+          figure_draw_detached_legend_plot(p_loaded, ov, ex, rect, canvas_w, canvas_h, draw_legend=FALSE, draw_grob=draw_grob, draw_panel=draw_panel),
+          error=function(e) { if (is.function(draw_panel)) stop(e); NULL }
         )
       }
       if (is.list(detached_export)) {
         sp <- detached_export$sp
         if (is.list(detached_export$legend_job)) legend_jobs[[length(legend_jobs)+1L]] <- detached_export$legend_job
       } else {
-        prepared <- figure_export_plot_spec(p_loaded, ov, ex, rect)
+        prepared <- figure_export_plot_spec(p_loaded, ov, ex, rect, whole_scale = is.function(draw_panel))
         sp <- if (is.list(prepared)) prepared$sp else NULL
         if (is.null(sp) || is.null(sp$plot)) {
           missing_ids <- c(missing_ids, id)
@@ -448,10 +465,10 @@ figure_draw_to_device <- function(layout, canvas_w, canvas_h, overrides, plots, 
             height = clip_h / canvas_h
           )
         }
-        figure_draw_plot_grob_cropped(
-          ggplot2::ggplotGrob(sp$plot), cx, cy,
-          sp$width / canvas_w, sp$height / canvas_h,
-          crop = ov$crop, clip_box = clip_box
+        figure_draw_export_panel(
+          draw_panel, app_plot_grob(sp$plot), cx, cy,
+          sp$width / canvas_w, sp$height / canvas_h, sp$scale,
+          crop = ov$crop, clip_box = clip_box, draw_grob = draw_grob
         )
       }
     }
@@ -498,7 +515,7 @@ figure_draw_to_device <- function(layout, canvas_w, canvas_h, overrides, plots, 
         isp <- if (is.list(prepared_inset)) prepared_inset$sp else NULL
         if (!is.null(isp) && !is.null(isp$plot)) {
           inset_jobs[[length(inset_jobs)+1L]] <- list(
-            kind = "plot", grob = ggplot2::ggplotGrob(isp$plot),
+            kind = "plot", grob = app_plot_grob(isp$plot),
             x = inset_pos$x, y = inset_pos$y,
             width = inset_pos$width, height = inset_pos$height,
             content_x = ibox$x, content_y = ibox$y,
@@ -553,7 +570,7 @@ figure_draw_to_device <- function(layout, canvas_w, canvas_h, overrides, plots, 
         width=cw/job$width, height=ch/job$height,
         just=c("center","center"), clip="on"
       ))
-      grid::grid.draw(job$grob)
+      draw_grob(job$grob)
       grid::popViewport()
     } else if (identical(job$kind %||% "", "asset-placeholder")) {
       grid::grid.rect(gp = grid::gpar(fill = NA, col = "grey70", lty = 2))
@@ -576,8 +593,13 @@ figure_draw_to_device <- function(layout, canvas_w, canvas_h, overrides, plots, 
     if (identical(job$background %||% "transparent", "white")) {
       grid::grid.rect(gp=grid::gpar(fill="white", col=NA))
     }
-    grid::grid.draw(job$grob)
     grid::popViewport()
+    figure_draw_export_panel(
+      draw_panel, job$grob,
+      (job$x + job$width/2)/canvas_w, 1-(job$y + job$height/2)/canvas_h,
+      job$width/canvas_w, job$height/canvas_h, job$scale %||% 1,
+      draw_grob=draw_grob
+    )
   }
 
   # Label layer (above legends, matching Preview z-order).
@@ -590,6 +612,7 @@ figure_draw_to_device <- function(layout, canvas_w, canvas_h, overrides, plots, 
       gp=grid::gpar(fontsize=job$size * 72 / 120, fontface="bold")
     )
   }
+  figure_annotations_draw_grid(annotations, canvas_w, canvas_h)
   list(
     drawn_ids = unique(drawn_ids),
     persisted_svg_ids = unique(persisted_svg_ids),
@@ -850,7 +873,7 @@ figure_inset_export_content_box <- function(inset_pos, inset) {
 figure_write_svg_vector <- function(path, layout, canvas_w, canvas_h, overrides, plots, exports,
                                     gap_x = 12, gap_y = 12, rects = NULL,
                                     external_assets = list(), inset_snapshots = list(),
-                                    persisted_previews = list(), reference_res = 120) {
+                                    persisted_previews = list(), annotations = list(), reference_res = 120) {
   if (is.null(rects)) rects <- figure_layout_rects(layout, canvas_w, canvas_h, gap_x, gap_y)
   defs <- character(0); body_jobs <- character(0); inset_jobs <- character(0)
   legend_jobs <- character(0); label_jobs <- character(0)
@@ -995,7 +1018,8 @@ figure_write_svg_vector <- function(path, layout, canvas_w, canvas_h, overrides,
     '<?xml version="1.0" encoding="UTF-8"?>',
     sprintf('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="%.6fin" height="%.6fin" viewBox="0 0 %.6f %.6f">', width_in,height_in,canvas_w,canvas_h),
     if (length(defs)) paste0('<defs>', paste(defs,collapse="\n"), '</defs>') else '',
-    body_jobs, inset_jobs, legend_jobs, label_jobs, '</svg>'
+    body_jobs, inset_jobs, legend_jobs, label_jobs,
+    figure_annotation_svg_inner(annotations), '</svg>'
   )
   export_text_replacements <- export_text_normalization_count(doc)
   if (export_text_replacements > 0L) doc <- export_text_normalize_character(doc)
@@ -1016,7 +1040,7 @@ figure_write_svg_vector <- function(path, layout, canvas_w, canvas_h, overrides,
 figure_write_svg_office <- function(path, layout, canvas_w, canvas_h, overrides, plots, exports,
                                     gap_x = 12, gap_y = 12, rects = NULL,
                                     external_assets = list(), inset_snapshots = list(),
-                                    persisted_previews = list(), reference_res = 120) {
+                                    persisted_previews = list(), annotations = list(), reference_res = 120) {
   if (!requireNamespace("svglite", quietly = TRUE)) {
     stop("PowerPoint互換SVGの出力には svglite パッケージが必要です。")
   }
@@ -1036,7 +1060,8 @@ figure_write_svg_office <- function(path, layout, canvas_w, canvas_h, overrides,
   summary <- figure_draw_to_device(
     layout, canvas_w, canvas_h, overrides, plots, exports, gap_x, gap_y,
     rects = rects, external_assets = external_assets,
-    inset_snapshots = inset_snapshots, persisted_previews = persisted_previews
+    inset_snapshots = inset_snapshots, persisted_previews = persisted_previews,
+    annotations = annotations
   )
   grDevices::dev.off(); closed <- TRUE
 

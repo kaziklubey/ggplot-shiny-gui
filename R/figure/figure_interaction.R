@@ -24,6 +24,16 @@ figure_apply_layout_edit_state <- function(st, event, valid_graph_ids = characte
 
   if (!is.finite(r) || r < 1L || r > length(st)) return(ans)
 
+  if (identical(typ, "row_column_ratio")) {
+    x <- suppressWarnings(as.numeric(event$value %||% NA_real_))
+    if (!is.finite(c) || c < 1L || !is.finite(x) || x <= 0) return(ans)
+    old <- figure_row_column_ratios(st, r)
+    if (c > length(old) || isTRUE(all.equal(old[[c]], max(x, 0.1)))) return(ans)
+    ans$state <- figure_set_row_column_ratio(st, r, c, x)
+    ans$changed <- TRUE
+    return(ans)
+  }
+
   if (identical(typ, "row_basis")) {
     x <- figure_normalize_alignment_basis(event$value %||% "inherit", fallback = "panel_legend", allow_inherit = TRUE)
     old <- as.character(st[[r]]$size_basis %||% "inherit")[1]
@@ -90,6 +100,9 @@ figure_apply_layout_edit_state <- function(st, event, valid_graph_ids = characte
       st[[r]]$cells[[c]]$id <- id
       st[[r]]$cells[[c]]$source_id <- id
       st[[r]]$cells[[c]]$source_type <- if (nzchar(id) && isTRUE(is_asset)) "external_asset" else "internal_graph"
+      # A changed source invalidates any gap attached to the former adjacent
+      # source pair; never transfer it to a new occupant of the same slot.
+      st[[r]]$gap_pairs <- figure_row_gap_pairs(st[[r]])
       ans$state <- st; ans$changed <- TRUE; ans$rebuild_ui <- TRUE
     }
   }

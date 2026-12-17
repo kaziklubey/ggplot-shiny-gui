@@ -25,7 +25,7 @@ graph_snapshot_input_defaults <- function() {
     external_error_mode = "none", external_error_col = "",
     external_ymin_col = "", external_ymax_col = "",
     xlab = "", ylab = "", title = "", ymin = "", ymax = "",
-    x_tick_labels_show = TRUE, x_tick_angle = 0,
+    x_title_visibility = "auto", x_tick_labels_show = TRUE, x_tick_angle = 0,
     # Palette selectors are editor-operation state: choosing one does not alter
     # the plot until the corresponding Apply action materializes colours into
     # the canonical style trees. Keep their UI defaults in the same input
@@ -56,7 +56,7 @@ graph_snapshot_input_defaults <- function() {
     scatter_regression_se_alpha = 0.20,
     y_breaks_auto = TRUE, y_breaks_step = 1, y_top_to_tick = TRUE,
     y_break_enabled = FALSE, y_break_from = 2, y_break_to = 10,
-    y_break_space = 0.08, y_break_symbol = TRUE,
+    y_break_space = 0.08, y_break_note = TRUE,
     legend_pos = "right",
     legend_colour_show = TRUE, legend_linetype_show = TRUE, legend_shape_show = TRUE,
     legend_fill_show = TRUE, legend_merge_mode = "auto",
@@ -77,6 +77,9 @@ graph_snapshot_input_defaults <- function() {
 
 graph_snapshot_inputs <- function(state) {
   values <- utils::modifyList(graph_snapshot_input_defaults(), graph_ui_seed_from_state(state))
+  # Missing mode in an older snapshot means the title used to be shown.
+  values$x_title_visibility <- graph_x_title_visibility_normalize(state$style$appearance$x_title_visibility)
+  values$y_break_note <- isTRUE(graph_state_scalar(state$style$appearance$y_break_note, TRUE))
   # plot is authoritative; older appearance trees can duplicate summary fields.
   for (name in c("summary", "summary_unit")) {
     value <- graph_state_scalar(state$plot[[name]])
@@ -209,6 +212,12 @@ graph_state_export_snapshot <- function(state) {
     ),
     error = function(e) list(width = size$width, height = size$height)
   )
+
+  annotations <- graph_annotations_normalize(state$annotations)
+  if (length(annotations)) {
+    export_plot <- grid::grobTree(app_plot_grob(export_plot),
+      figure_annotations_grob(annotations, dims$width, dims$height))
+  }
 
   list(
     plot = export_plot,

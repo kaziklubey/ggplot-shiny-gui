@@ -1,3 +1,32 @@
+# Scatter accepts real numeric X and character data with at least one finite
+# numeric value. Mixed numeric/text labels remain categorical, as before.
+# Inspect factor labels, never their implicit integer level codes.
+graph_scatter_x_values <- function(x) {
+  text <- trimws(as.character(x))
+  present <- !is.na(text) & nzchar(text)
+  numeric <- if (is.numeric(x)) x else suppressWarnings(as.numeric(text))
+  list(text = text, present = present, numeric = numeric,
+    usable = any(is.finite(numeric)),
+    mixed = !is.numeric(x) && any(is.finite(numeric)) && any(present & !is.finite(numeric)))
+}
+
+graph_scatter_x_candidates <- function(data, y = "") {
+  choices <- setdiff(graph_usable_column_names(data), y)
+  # Use the same row eligibility as the renderer, but a temporary Plot
+  # Filter must not erase a valid mapping: this is the transformed source.
+  keep <- if (nzchar(y) && y %in% names(data)) !is.na(suppressWarnings(as.numeric(data[[y]]))) else rep(TRUE, nrow(data))
+  choices[vapply(choices, function(col) graph_scatter_x_values(data[[col]][keep])$usable, logical(1))]
+}
+
+# A live change in plot type or Y may invalidate X. Normalize only this
+# dependent scalar in the same canonical transaction, never other mappings.
+graph_reconcile_scatter_x <- function(state) {
+  plan <- graph_replay_mapping_plan(state)
+  if (!is.list(plan)) return(state)
+  state$mapping$x <- plan$x
+  state
+}
+
 # Pure target-derived Mapping plan. No session, reactive input or registry writes.
 graph_replay_mapping_plan <- function(cfg) {
     json_chr <- graph_state_scalar
@@ -45,8 +74,12 @@ graph_replay_mapping_plan <- function(cfg) {
     if (!nzchar(color) && is.null(mp$position)) color <- json_chr(mp$series, "")
     if (identical(color, "__fixed__")) color <- ""
 
-    x <- choose(mp$x, cols, defaults$x)
     y <- choose(mp$y, numeric_cols, defaults$y)
+    scatter <- identical(graph_state_scalar(cfg$plot$type, "line"), "scatter")
+    x_choices <- if (scatter) graph_scatter_x_candidates(source_data, y) else cols
+    # Never infer the user's independent variable from another numeric column.
+    # On a switch with an incompatible X, leave it visibly unassigned.
+    x <- choose(mp$x, x_choices, if (scatter) "" else defaults$x)
     color <- choose(color, cols, defaults$color, allow_empty = TRUE)
     shape <- choose(mp$shape, cols, "__color__", specials = c("", "__color__"))
     id <- choose(mp$id, cols, defaults$id, allow_empty = TRUE)
@@ -67,6 +100,7 @@ graph_replay_mapping_plan <- function(cfg) {
       raw_cols = raw_cols,
       reshape_columns = reshape_cols,
       cols = cols,
+      x_choices = x_choices,
       numeric_cols = numeric_cols,
       x = x,
       y = y,

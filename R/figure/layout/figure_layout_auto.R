@@ -2,7 +2,7 @@
 # Auto layout is orchestration plus focused geometry helpers.
 # No Figure/Graph ownership changes are introduced here.
 
-# Auto Figure rows share one horizontal column-track model.
+# Shared-column Auto policy (legacy default).
 # A wide attached legend (or any other horizontal decoration) in a lower Row
 # may enlarge its own column, but it must not move the start of the next column
 # relative to Rows above it. Keep each Graph's natural content placement and
@@ -192,10 +192,12 @@ figure_auto_prepare_layout_rows <- function(layout, size_basis, source_sizes, ov
 figure_auto_layout_geometry <- function(layout, source_sizes = list(), overrides = list(),
                                         gap_x = 12, gap_y = 12, outer_margin = figure_auto_outer_margin(),
                                         size_basis = "panel_legend",
-                                        title_align = c("none", "row_top")) {
+                                        title_align = c("none", "row_top"),
+                                        column_scope = "shared", row_align = "left") {
   layout <- figure_reindex_layout(layout)
   size_basis <- figure_normalize_alignment_basis(size_basis)
   title_align <- match.arg(title_align)
+  column_scope <- figure_normalize_column_scope(column_scope)
   gap_x <- max(0, suppressWarnings(as.numeric(gap_x)[1]))
   gap_y <- max(0, suppressWarnings(as.numeric(gap_y)[1]))
   outer_margin <- max(0, suppressWarnings(as.numeric(outer_margin)[1]))
@@ -215,7 +217,14 @@ figure_auto_layout_geometry <- function(layout, source_sizes = list(), overrides
     ctx <- prepared
     sizes <- prepared$sizes
     row_h <- prepared$row_height
-    row_w <- sum(vapply(sizes, function(z) z$width, numeric(1))) + gap_x * max(0, length(sizes) - 1L)
+    # Only Row-local placement uses per-pair extra spacing. Keep the shared
+    # column allocator byte-for-byte equivalent to earlier Projects.
+    extras <- if (identical(column_scope, "row")) {
+      figure_row_gap_extras(list(cells = ctx$active_cells,
+                                 gap_pairs = layout[[r]]$gap_pairs))
+    } else rep(0, max(0, length(sizes) - 1L))
+    row_w <- sum(vapply(sizes, function(z) z$width, numeric(1))) +
+      gap_x * max(0, length(sizes) - 1L) + sum(extras)
     x <- outer_margin
 
     for (j in seq_along(ctx$active_cells)) {
@@ -223,7 +232,8 @@ figure_auto_layout_geometry <- function(layout, source_sizes = list(), overrides
       rect <- figure_auto_rect_from_cell(ctx$active_cells[[j]], sizes[[j]], idx, r, j, x, row_h)
       rect$y <- y
       rects[[idx]] <- rect
-      x <- x + sizes[[j]]$width + gap_x
+      x <- x + sizes[[j]]$width + gap_x +
+        (if (j <= length(extras)) extras[[j]] else 0)
     }
 
     rows[[length(rows) + 1L]] <- list(
@@ -238,9 +248,29 @@ figure_auto_layout_geometry <- function(layout, source_sizes = list(), overrides
                 canvas_width = 1, canvas_height = 1, outer_margin = outer_margin))
   }
 
-  shared_cols <- figure_apply_shared_column_tracks(rects, rows, gap_x, outer_margin)
-  rects <- shared_cols$rects
-  rows <- shared_cols$rows
+  column_scope <- figure_normalize_column_scope(column_scope)
+  row_align <- figure_normalize_row_align(row_align)
+  if (identical(column_scope, "shared")) {
+    # Legacy path: equal column indices share the widest track across Rows.
+    shared_cols <- figure_apply_shared_column_tracks(rects, rows, gap_x, outer_margin)
+    rects <- shared_cols$rects
+    rows <- shared_cols$rows
+  } else {
+    # Natural per-Row widths (including real Graph decorations), never rescale
+    # a Graph merely to align a different Row. Only the Row origin moves.
+    full_w <- max(vapply(rows, function(z) z$width, numeric(1)), 1)
+    for (ii in seq_along(rows)) {
+      row_w <- rows[[ii]]$width
+      shift <- switch(row_align, center = (full_w - row_w) / 2,
+                      right = full_w - row_w, 0)
+      rr <- rows[[ii]]$row
+      for (jj in seq_along(rects)) {
+        if (identical(rects[[jj]]$row, rr)) rects[[jj]]$x <- rects[[jj]]$x + shift
+      }
+      rows[[ii]]$independent_column_tracks <- TRUE
+      rows[[ii]]$horizontal_align <- row_align
+    }
+  }
 
   content_w <- max(vapply(rows, function(z) z$width, numeric(1)), 1)
   content_h <- sum(vapply(rows, function(z) z$height, numeric(1))) + gap_y * max(0, length(rows) - 1L)

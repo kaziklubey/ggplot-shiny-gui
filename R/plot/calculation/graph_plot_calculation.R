@@ -481,9 +481,20 @@
       p0
     }
 
+    legend_point_rows <- NULL
+    remember_legend_points <- function(z, xcol, ycol) {
+      present <- !is.na(z[[xcol]]) & !is.na(z[[ycol]])
+      legend_point_rows <<- z[present, , drop = FALSE]
+    }
+
     add_raw_point_layers <- function(p0, z, xcol, ycol, shape_var = "") {
       if (!nrow(z)) return(p0)
+      raw_owns_shape_guide <- graph_plot_uses_fill(input$plot_type) && nzchar(shape_var)
+      if (raw_owns_shape_guide) remember_legend_points(z, xcol, ycol)
 
+      # For bars/boxes one raw layer supplies the shape key while the scale
+      # trains on every layer. For lines the summary point owns that key.
+      shape_key_used <- FALSE
       add_one <- function(p1, zz, col) {
         if (!nrow(zz)) return(p1)
 
@@ -492,6 +503,9 @@
           ycol = ycol,
           shapecol = shape_var
         )
+        owns_shape_key <- !shape_key_used && raw_owns_shape_guide &&
+          any(!is.na(zz[[shape_var]]))
+        if (owns_shape_key) shape_key_used <<- TRUE
 
         args <- list(
           mapping = mp,
@@ -500,7 +514,9 @@
           size = input$raw_point_size,
           alpha = input$raw_alpha,
           inherit.aes = FALSE,
-          show.legend = graph_legend_layer_flags(legend_policy, "raw_point")
+          show.legend = if (owns_shape_key) {
+            graph_legend_layer_flags(legend_policy, "raw_point")
+          } else FALSE
         )
 
         if (!nzchar(shape_var)) {
@@ -753,6 +769,7 @@
           ycol = y
         )
 
+        remember_legend_points(d, if (has_id) ".x_raw" else ".x_group", y)
         point_map <- dynamic_aes(
           xcol = if (has_id) ".x_raw" else ".x_group",
           ycol = y,
@@ -831,6 +848,7 @@
         add_summary_line_point <- function(p0) {
           p0 <- add_summary_line(p0, s, xcol = ".x_group", ycol = "mean")
 
+          remember_legend_points(s, ".x_group", "mean")
           point_map <- dynamic_aes(
             xcol = ".x_group",
             ycol = "mean",
@@ -937,7 +955,7 @@
 
         p <- p + scale_x_continuous(
           breaks = x_positions,
-          labels = if (isTRUE(input$x_tick_labels_show)) level_label_values(x, xl) else rep("", length(xl)),
+          labels = level_label_values(x, xl),
           limits = line_x_view,
           oob = scales::oob_keep,
           expand = expansion(mult = c(0, 0))
@@ -1186,7 +1204,7 @@
 
         p <- p + scale_x_continuous(
           breaks = unname(x_positions),
-          labels = if (isTRUE(input$x_tick_labels_show)) level_label_values(x, xl) else rep("", length(xl)),
+          labels = level_label_values(x, xl),
           limits = bar_x_view,
           oob = scales::oob_keep,
           expand = expansion(mult = c(0, 0))
@@ -1394,7 +1412,7 @@
       box_width_scale <- suppressWarnings(as.numeric(input$box_width_scale %||% 0.72))
       if (!is.finite(box_width_scale)) box_width_scale <- 0.72
       box_width_scale <- max(0, box_width_scale)
-      d$.box_width__ <- d$.slot_width__ * box_width_scale
+      box_width <- slot_obj$slot_width * box_width_scale
 
       # x is now an explicit numeric position, so geom_boxplot must be
       # grouped by X × slot. Grouping only by slot would pool all X levels
@@ -1412,9 +1430,11 @@
         groupcol=".box_group__", fillcol=color_map_var,
         colourcol=border_map_var
       )
-      box_map$width <- rlang::sym(".box_width__")
       box_args <- list(
         mapping=box_map, data=d,
+        # ggplot2 expects width as a layer/stat parameter, not an aesthetic.
+        # Use the centers already assigned by the stable slot lattice, without re-dodging.
+        width=box_width, position="identity",
         linewidth=input$bar_border_width,
         linetype=graph_bar_box_border_linetype(
           input$bar_border_linetype, input$bar_border_dash, input$bar_border_gap
@@ -1440,7 +1460,7 @@
         )
         # 個体点は各Box中心の近傍だけに散らす。
         # jitter_width=1でも隣のBoxへ侵食しにくいよう最大45%に制限。
-        raw_half_width <- d$.box_width__ * 0.45
+        raw_half_width <- box_width * 0.45
         d$.x_raw <- d$.x_group__ + d$.spread__ * raw_half_width
 
         raw_shape_var <- if (
@@ -1454,7 +1474,7 @@
 
       p <- p + scale_x_continuous(
         breaks=unname(x_positions),
-        labels=if (isTRUE(input$x_tick_labels_show)) level_label_values(x,xl) else rep("", length(xl)),
+        labels=level_label_values(x, xl),
         expand=expansion(mult=c(0.06,0.06))
       ) +
       theme(
@@ -1474,6 +1494,7 @@
     # ---------------------------------------
     # Manual colour / linetype / shape scales
     # ---------------------------------------
+    fill_values <- NULL
     if (has_color) {
       if (graph_plot_uses_fill(input$plot_type)) {
         fill_values <- styles$color
@@ -1553,7 +1574,7 @@
       lt_levels_now <- linetype_levels
       lt_labels_now <- linetype_display_labels
 
-      # During replay/Shared-Style refresh the selector can briefly describe a
+      # During replay the selector can briefly describe a
       # linetype variable whose concrete levels have not settled yet. A manual
       # scale with no overlap is meaningless and ggplot2 warns about it. Gate
       # the scale strictly to values that are present in the actual mapped
@@ -1615,7 +1636,13 @@
 
     # Labels / legend guide policy
     label_args <- list(
-      x = if (nzchar(input$xlab)) normalize_multiline_label(input$xlab) else x,
+      x = if (!graph_x_title_visible(input$plot_type, input$x_title_visibility)) {
+        NULL
+      } else if (nzchar(input$xlab)) {
+        normalize_multiline_label(input$xlab)
+      } else {
+        x
+      },
       y = if (nzchar(input$ylab)) {
         normalize_multiline_label(input$ylab)
       } else if (bar_layout_percent) {
@@ -1629,25 +1656,85 @@
     )
     p <- p + do.call(labs, label_args) + theme_object()
 
-    p <- graph_apply_legend_guides(
-      p,
-      legend_policy,
-      titles = list(
-        colour = if (isTRUE(input$legend_colour_title_show)) input$legend_colour_title else NULL,
-        fill = if (isTRUE(input$legend_fill_title_show)) input$legend_fill_title else NULL,
-        linetype = if (isTRUE(input$legend_linetype_title_show)) input$legend_linetype_title else NULL,
-        shape = if (isTRUE(input$legend_shape_title_show)) input$legend_shape_title else NULL
+    legend_titles <- list(
+      colour = if (isTRUE(input$legend_colour_title_show)) input$legend_colour_title else NULL,
+      fill = if (isTRUE(input$legend_fill_title_show)) input$legend_fill_title else NULL,
+      linetype = if (isTRUE(input$legend_linetype_title_show)) input$legend_linetype_title else NULL,
+      shape = if (isTRUE(input$legend_shape_title_show)) input$legend_shape_title else NULL
+    )
+    legend_layout <- list(
+      wrap_mode = input$legend_wrap_mode %||% "auto",
+      wrap_count = input$legend_wrap_count %||% 2L
+    )
+    color_labels_named <- setNames(color_display_labels, display_levels)
+    combined <- graph_legend_combined_spec(
+      legend_policy, list(
+        legend_merge_mode = input$legend_merge_mode,
+        legend_merge_colour_shape = input$legend_merge_colour_shape,
+        legend_merge_linetype_shape = input$legend_merge_linetype_shape
       ),
-      layout = list(
-        wrap_mode = input$legend_wrap_mode %||% "auto",
-        wrap_count = input$legend_wrap_count %||% 2L
-      )
+      legend_point_rows, list(
+        colour = color_labels_named, fill = color_labels_named,
+        linetype = setNames(linetype_display_labels, linetype_levels),
+        shape = setNames(shape_display_labels, shape_levels)
+      ), primary_levels = if (graph_plot_uses_fill(input$plot_type)) {
+        names(fill_values)
+      } else display_levels
     )
 
-    # X category label layout is display-only: source values/order stay canonical.
-    # Apply after plot-specific themes so Box/Bar axis styling cannot overwrite
-    # the requested angle. Scatter keeps its ordinary continuous-axis theme.
-    if (input$plot_type %in% c("line", "bar", "box") && isTRUE(input$x_tick_labels_show)) {
+    if (!is.null(combined)) {
+      fill_plot <- graph_plot_uses_fill(input$plot_type)
+      keys <- lapply(seq_len(nrow(combined$rows)), function(i) {
+        row <- combined$rows[i, , drop = FALSE]
+        colour_key <- row[[color_map_var]]
+        group_color <- unname(styles$color[colour_key])
+        point_color <- if (fill_plot) unname(raw_cols[colour_key]) else group_color
+        if (!length(point_color) || is.na(point_color) || !nzchar(point_color)) {
+          point_color <- raw_fixed_color
+        }
+        point_shape <- unname(shape_values[row[[shape_map_var]]])
+        point <- if (!is.na(point_shape)) list(
+          colour = point_color, fill = NA_character_, shape = point_shape,
+          alpha = if (fill_plot) input$raw_alpha else NA_real_,
+          size = if (fill_plot) input$raw_point_size else input$point_size,
+          stroke = 0.5
+        )
+        if (fill_plot) {
+          border_color <- if (identical(input$bar_border_mode %||% "fixed", "fill")) {
+            group_color
+          } else input$bar_border_color
+          fill <- list(
+            fill = unname(fill_values[colour_key]), colour = border_color,
+            linetype = graph_bar_box_border_linetype(
+              input$bar_border_linetype, input$bar_border_dash, input$bar_border_gap
+            ),
+            linewidth = input$bar_border_width, alpha = NA_real_
+          )
+          return(list(fill = fill, point = point))
+        }
+        lt <- if ("linetype" %in% combined$members && !is.na(row[[linetype_map_var]])) {
+          unname(linetype_values[row[[linetype_map_var]]])
+        } else if (effective_has_linetype) "solid" else input$mean_linetype
+        list(
+          line = if (!isTRUE(legend_policy$items$linetype$show) || "linetype" %in% combined$members) {
+            list(colour = group_color, linetype = lt,
+                 linewidth = input$line_width, alpha = NA_real_)
+          },
+          point = point
+        )
+      })
+      p <- graph_add_combined_legend(p, combined, keys, legend_policy, legend_titles, legend_layout)
+      # The tuple key now owns these guides. Keep their scales and plotted
+      # layers intact; only suppress the now-redundant native guides.
+      for (aes in combined$members) legend_policy$items[[aes]]$show <- FALSE
+    }
+    p <- graph_apply_legend_guides(p, legend_policy, legend_titles, legend_layout)
+
+    # One final display-only owner for X-axis labels. Neither hiding nor
+    # rotating the labels changes category names, breaks or tick marks.
+    if (!isTRUE(input$x_tick_labels_show)) {
+      p <- p + theme(axis.text.x = element_blank())
+    } else if (input$plot_type %in% c("line", "bar", "box")) {
       x_tick_angle <- suppressWarnings(as.numeric(graph_appearance_value("x_tick_angle", input$x_tick_angle %||% 0)))
       if (!is.finite(x_tick_angle)) x_tick_angle <- 0
       x_tick_angle <- max(-90, min(90, x_tick_angle))
@@ -1656,12 +1743,6 @@
         hjust = if (x_tick_angle > 0) 1 else if (x_tick_angle < 0) 0 else 0.5,
         vjust = 1
       ))
-    }
-
-    # X category names are independent from the X-axis title. Hide only the
-    # per-category text; tick marks/axis line remain available.
-    if (input$plot_type %in% c("line", "bar", "box") && !isTRUE(input$x_tick_labels_show)) {
-      p <- p + theme(axis.text.x = element_blank())
     }
 
     # ---------------------------------------
@@ -1716,69 +1797,33 @@
       final_ymax <- 1
     }
 
-    # 論文図向け: Y軸上端を最終目盛りに合わせる。
-    # 手動stepでは現在上端以上の最初のtickへ、autoではpretty breakの
-    # 現在上端以上のtickへ上端を合わせる。データを切らない方向にのみ調整する。
-    if (isTRUE(input$y_top_to_tick) && is.finite(final_ymax) && is.finite(final_ymin) &&
-        final_ymax > final_ymin) {
-      if (!isTRUE(input$y_breaks_auto)) {
-        step_top <- suppressWarnings(as.numeric(input$y_breaks_step))
-        if (is.finite(step_top) && step_top > 0) {
-          top_tick <- ceiling(final_ymax / step_top) * step_top
-          if (is.finite(top_tick) && top_tick >= final_ymax) final_ymax <- top_tick
-        }
-      } else {
-        pretty_ticks <- pretty(c(final_ymin, final_ymax), n = 5)
-        pretty_ticks <- pretty_ticks[is.finite(pretty_ticks) & pretty_ticks >= final_ymax]
-        if (length(pretty_ticks)) final_ymax <- min(pretty_ticks)
-      }
-    }
+    # Decide the actual lower bound before choosing ticks and the upper bound.
+    zero_touch <- isTRUE(input$plot_type == "bar" && input$bar_zero_touch && bar_all_nonnegative)
+    if (zero_touch && (!is.finite(user_ymin) || user_ymin >= 0)) final_ymin <- 0
 
-    # 正の棒グラフでは0とバー底の余白をなくす
-    zero_touch <- isTRUE(
-      input$plot_type == "bar" && input$bar_zero_touch && bar_all_nonnegative
-    )
-    if (zero_touch && (!is.finite(user_ymin) || user_ymin >= 0)) {
-      final_ymin <- 0
-    }
-
-    break_is_valid <- FALSE
-    break_from <- suppressWarnings(as.numeric(input$y_break_from))
-    break_to <- suppressWarnings(as.numeric(input$y_break_to))
-
-    if (!bar_layout_percent && isTRUE(input$y_break_enabled) &&
-        is.finite(break_from) && is.finite(break_to) &&
-        break_to > break_from &&
-        break_from > final_ymin &&
-        break_to < final_ymax) {
-      break_is_valid <- TRUE
-    }
+    y_axis <- graph_y_axis_plan(final_ymin, final_ymax,
+      auto = isTRUE(input$y_breaks_auto), step = input$y_breaks_step,
+      align_top = isTRUE(input$y_top_to_tick), percent = bar_layout_percent,
+      omit = isTRUE(input$y_break_enabled), from = input$y_break_from, to = input$y_break_to)
+    final_ymax <- y_axis$max
+    break_is_valid <- isTRUE(y_axis$broken)
+    break_from <- y_axis$from
+    break_to <- y_axis$to
 
     if (break_is_valid) {
-      # Do not combine coord_cartesian() with ggbreak. Applying both creates
-      # duplicated/compressed panels and overlapping tick labels.
       gap_space <- suppressWarnings(as.numeric(input$y_break_space))
       if (!is.finite(gap_space)) gap_space <- 0.08
       gap_space <- max(0.001, gap_space)
 
-      p <- p +
-        scale_y_continuous(
-          limits = c(final_ymin, final_ymax),
-          breaks = y_break_values(final_ymin, final_ymax),
-          expand = expansion(mult = c(if (zero_touch) 0 else 0.02, if (isTRUE(input$y_top_to_tick)) 0 else 0.05))
-        ) +
-        ggbreak::scale_y_break(
-          c(break_from, break_to),
-          scales = 1,
-          space = gap_space
-        )
+      # Keep all observations and calculate statistics on original y values.
+      # Each visible range clips only at composition time.
+      p <- p + scale_y_continuous(
+        limits = c(final_ymin, final_ymax), breaks = y_axis$ticks,
+        oob = scales::oob_keep, expand = expansion(mult = 0)
+      )
 
-      # ggbreak supplies the actual discontinuous scale. A custom text
-      # annotation inside the data panel caused label collisions in v1.8,
-      # so the visual cue is now a small caption outside the plotting data.
-      if (isTRUE(input$y_break_symbol)) {
-        p <- p +
-          labs(caption = paste0("∿  Y-axis omitted: ", break_from, " – ", break_to)) +
+      if (isTRUE(input$y_break_note)) {
+        p <- p + labs(caption = paste0("Y-axis omitted: ", break_from, " – ", break_to)) +
           theme(
             plot.caption = element_text(
               hjust = 0,
@@ -1792,13 +1837,13 @@
       if (final_ymax > final_ymin) {
         p <- p +
           scale_y_continuous(
-            breaks = if (bar_layout_percent) seq(0, 1, by = 0.25) else y_break_values(final_ymin, final_ymax),
+            breaks = y_axis$ticks,
             labels = if (bar_layout_percent) {
               if (bar_proportion_ratio) c("0", "0.25", "0.50", "0.75", "1.0") else scales::label_percent(accuracy = 1)
             } else ggplot2::waiver(),
             expand = expansion(mult = c(
               if (zero_touch || bar_layout_percent) 0 else 0.05,
-              if (bar_layout_percent || isTRUE(input$y_top_to_tick)) 0 else 0.05
+              if (bar_layout_percent || isTRUE(input$y_top_to_tick) || is.finite(user_ymax)) 0 else 0.05
             ))
           ) +
           coord_cartesian(
@@ -1807,3 +1852,10 @@
           )
       }
     }
+
+    if (break_is_valid) {
+      attr(p, "app_y_break") <- list(
+        lower = c(final_ymin, break_from), upper = c(break_to, final_ymax),
+        space = gap_space)
+    }
+    attr(p, "app_y_axis_break_status") <- y_axis$status

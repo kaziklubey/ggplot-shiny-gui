@@ -229,18 +229,12 @@
     if (identical(plot_type_now, "scatter") &&
         has_selection(x_now) && x_now %in% names(dat())) {
       raw_x <- dat()[[x_now]]
-      if (!is.numeric(raw_x)) {
-        x_chr <- trimws(as.character(raw_x))
-        present <- !is.na(x_chr) & nzchar(x_chr)
-        x_num <- suppressWarnings(as.numeric(x_chr))
-        if (any(present) && any(is.finite(x_num[present])) &&
-            any(!is.finite(x_num[present]))) {
-          return(paste0(
-            "散布図のX列「", x_now,
-            "」には数値と文字が混在しています。文字の行を捨てず、離散Xとして表示しています。",
-            "数値Xとして回帰したい場合はX列を数値だけに整理してください。"
-          ))
-        }
+      if (isTRUE(graph_scatter_x_values(raw_x)$mixed)) {
+        return(paste0(
+          "散布図のX列「", x_now,
+          "」には数値と文字が混在しています。文字の行を捨てず、離散Xとして表示しています。",
+          "数値Xとして回帰したい場合はX列を数値だけに整理してください。"
+        ))
       }
     }
 

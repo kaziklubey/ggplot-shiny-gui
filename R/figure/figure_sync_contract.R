@@ -10,14 +10,12 @@ figure_state_ownership_contract <- function() {
   list(
     source_graph = c(
       "project_name", "data_text", "reshape", "export", "ui_snapshot",
-      "statistics_recipes", "statistics_selected_id",
-      "source Shared Library binding metadata (preserved on Figure -> Graph apply)"
+      "statistics_recipes", "statistics_selected_id"
     ),
     figure_editable_graph = c("mapping", "plot", "labels", "style"),
     figure_only = c(
       "layout rows/cells", "free panel geometry", "panel labels",
       "Figure legend placement/background", "crop", "inset",
-      "Figure semantic binding metadata",
       "external assets", "Figure export geometry"
     ),
     synchronization = list(
@@ -156,18 +154,6 @@ figure_source_apply_payload <- function(figure_graph_state, source_graph_state =
     if (nm %in% names(figure_graph_state)) out[[nm]] <- figure_graph_state[[nm]]
   }
 
-  # Figure may edit its own semantic binding metadata for Common Settings, but
-  # that binding is Figure-local ownership. Figure -> Graph Apply must never
-  # replace a newer source Graph binding; only concrete Figure-owned appearance
-  # values are merged back.
-  if (!is.list(out$style)) out$style <- list()
-  source_binding <- if (is.list(source_graph_state)) {
-    source_graph_state$style$shared_library %||% NULL
-  } else {
-    NULL
-  }
-  if (is.null(source_binding)) out$style$shared_library <- NULL
-  else out$style$shared_library <- shared_style_normalize_binding(source_binding)
   out
 }
 

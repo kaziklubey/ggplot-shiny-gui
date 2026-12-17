@@ -3,7 +3,7 @@
 # Each module owns its own input/reactive/style/data state.
 # ============================================================
 
-graphServer <- function(id, diag_log = NULL, ui_preseeded = FALSE, on_state_change = NULL, profile = c("full", "figure_controls"), render_gate = NULL, persistent_shell = FALSE, shared_style_library = NULL, on_shared_style_library_change = NULL, on_shared_style_library_open = NULL, browser_patch_override = NULL, on_data_document_patch = NULL, on_plot_filter_commit = NULL, activation_is_current = NULL, state_capture_deferred = function(generation) FALSE) {
+graphServer <- function(id, diag_log = NULL, ui_preseeded = FALSE, on_state_change = NULL, profile = c("full", "figure_controls"), render_gate = NULL, persistent_shell = FALSE, browser_patch_override = NULL, on_data_document_patch = NULL, on_plot_filter_commit = NULL, activation_is_current = NULL, state_capture_deferred = function(generation) FALSE) {
   editor_profile <- graph_editor_profile(match.arg(profile))
   init_timing_outer_ms <- as.numeric(proc.time()[["elapsed"]]) * 1000
   init_timing_last_ms <- init_timing_outer_ms
@@ -34,17 +34,6 @@ graphServer <- function(id, diag_log = NULL, ui_preseeded = FALSE, on_state_chan
   diag("MODULE", paste0("graphServer entered ui_preseeded=", isTRUE(ui_preseeded),
                           " profile=", editor_profile$name, " replay_only=TRUE"))
   init_timing_emit("DIAG-READY")
-
-  # Shared Label / Style Library is session/project state. Only the persistent
-  # interactive Graph Editor receives the live project reactive/callback;
-  # the persistent Graph Editor and Figure snapshot editor use this isolated
-  # fallback so they remain read-only with respect to the central Library.
-  if (is.null(shared_style_library) || !is.function(shared_style_library)) {
-    shared_style_library <- reactiveVal(shared_style_default_library())
-  }
-  if (!is.function(on_shared_style_library_change)) {
-    on_shared_style_library_change <- NULL
-  }
 
   # external transaction-level render gate. The ordinary Graph module
   # defaults to open; the persistent single Editor receives a reactiveVal from
@@ -226,7 +215,34 @@ graphServer <- function(id, diag_log = NULL, ui_preseeded = FALSE, on_state_chan
       } else {
         values[key] <- list(value)
       }
+      x_hydration <- NULL
+      if (key %in% c("plot_type", "xvar", "yvar")) {
+        cfg <- isolate(graph_browser_owned_state())
+        if (is.list(cfg)) {
+          previous_type <- graph_state_scalar(cfg$plot$type, "line")
+          if (identical(key, "plot_type")) cfg$plot$type <- value
+          if (identical(key, "xvar")) cfg$mapping$x <- value
+          if (identical(key, "yvar")) cfg$mapping$y <- value
+          next_type <- graph_state_scalar(cfg$plot$type, "line")
+          if ("scatter" %in% c(previous_type, next_type)) {
+            # Use the same Mapping plan and hydration envelope as ordinary
+            # replay. Update only X within this Figure-owned working copy.
+            plan <- graph_replay_mapping_plan(cfg)
+            if (is.list(plan)) {
+              context <- graph_browser_direct_data_context(cfg, mapping_plan = plan)
+              values$xvar <- context$values$xvar
+              if (key != "xvar" || !identical(value, values$xvar)) {
+                x_hydration <- graph_browser_direct_payload_envelope(
+                  cfg, context$values["xvar"], context$choices["xvar"], "delta", "xvar")
+              }
+            }
+          }
+        }
+      }
       profile_browser_values(values)
+      if (is.list(x_hydration)) {
+        session$sendCustomMessage("graph-state-browser-hydrate", app_json_safe_tree(x_hydration))
+      }
       diag("BROWSER-PATCH", paste0("profile=figure_controls key=", key, " accepted=TRUE"))
     }, ignoreInit = TRUE, priority = 160)
   }
@@ -238,9 +254,6 @@ graphServer <- function(id, diag_log = NULL, ui_preseeded = FALSE, on_state_chan
   sys.source(file.path(getwd(), "R/mapping/runtime/graph_order_ui_runtime.R"), envir = environment())
   init_timing_emit("STYLE-UI-BEGIN")
   sys.source(file.path(getwd(), "R/style/runtime/graph_style_ui_runtime.R"), envir = environment())
-  if (graph_editor_profile_has(editor_profile, "shared_style")) {
-    sys.source(file.path(getwd(), "R/style/runtime/graph_shared_style_runtime.R"), envir = environment())
-  }
   init_timing_emit("PREPARED-DATA-BEGIN")
   sys.source(file.path(getwd(), "R/data/runtime/graph_prepared_data_runtime.R"), envir = environment())
   sys.source(file.path(getwd(), "R/mapping/runtime/graph_mapping_diagnostics_runtime.R"), envir = environment())
@@ -318,7 +331,7 @@ graphServer <- function(id, diag_log = NULL, ui_preseeded = FALSE, on_state_chan
           try(grDevices::dev.off(), silent = TRUE)
         }
       }, add = TRUE)
-      print(panel_sized_plot())
+      app_draw_static_plot(panel_sized_plot())
       grDevices::dev.off()
       closed <- TRUE
       norm <- export_text_normalize_utf8_file(file)
@@ -362,30 +375,6 @@ graphServer <- function(id, diag_log = NULL, ui_preseeded = FALSE, on_state_chan
     # Commit the current dynamic label input before a Graph boundary captures
     # the old owner; normal typing is still settled by the debounced observer.
     flush_display_label_inputs = function() display_label_flush_before_graph_switch(),
-
-    # Browser-owned title/axis controls are committed outside graphServer. The
-    # outer canonical patch runtime calls this only after a real user patch has
-    # been accepted, converting that explicit action into one Shared Style
-    # writeback event without observing programmatic state changes.
-    shared_style_user_edit = function(reason = "browser-edit") {
-      shared_style_mark_user_edit(reason)
-    },
-
-    # Figure -> Graph workspace return may rebind dynamic Shared Style inputs
-    # without changing canonical GraphState. Rebuild only that small binding UI
-    # from the Graph-owned reactive state so browser lifecycle defaults cannot
-    # remain visible. This does not replay the Graph or rebuild other Style UI.
-    refresh_shared_style_binding_ui = function(reason = "workspace-resume") {
-      shared_style_binding_ui_epoch(as.integer(isolate(shared_style_binding_ui_epoch()) %||% 0L) + 1L)
-      diag(
-        "SHARED-STYLE-UI",
-        paste0(
-          "refresh reason=", as.character(reason %||% "workspace-resume")[[1]],
-          " enabled=", isTRUE(shared_style_normalize_binding(isolate(shared_style_binding()))$enabled)
-        )
-      )
-      invisible(TRUE)
-    },
 
     # SVG一括出力ではreadyなGraphだけPlotを生成する。
     plot = reactive({

@@ -448,7 +448,6 @@
     graph_cold_diag_measure("output$legend_item_labels_ui", function() {
     style_restore_epoch()
     level_labels()
-    shared_style_ui_epoch()
     d <- tryCatch(dat(), error = function(e) NULL)
     if (is.null(d)) return(NULL)
     specs <- active_legend_specs()
@@ -492,17 +491,6 @@
   observe({
     if (isTRUE(graph_state_replay_active())) return()
     if (isTRUE(restoring_style_state())) return()
-
-    # Shared Style applies level_labels() before renderUI can replace these
-    # dynamic text inputs. Without this one-epoch guard, an old DOM default
-    # such as "Pre" can be read against the new default "Pre Common" and be
-    # incorrectly stored as an explicit legend-only override.
-    sync_epoch <- as.integer(shared_style_ui_epoch() %||% 0L)
-    seen_epoch <- as.integer(isolate(legend_item_shared_sync_seen()) %||% 0L)
-    if (!identical(sync_epoch, seen_epoch)) {
-      legend_item_shared_sync_seen(sync_epoch)
-      return()
-    }
 
     d <- tryCatch(dat(), error = function(e) NULL)
     if (is.null(d)) return()

@@ -38,14 +38,20 @@
     policy_target <- as.character(seed$autofit_policy %||% figure_requested_autofit_policy())[1]
     layout_now <- as.character(input$figure_layout_mode %||% "")[1]
     layout_target <- as.character(seed$layout_mode %||% figure_requested_layout_mode())[1]
+    scope_now <- as.character(input$figure_column_scope %||% "")[1]
+    scope_target <- figure_normalize_column_scope(seed$column_scope %||% figure_requested_column_scope())
+    align_now <- as.character(input$figure_row_align %||% "")[1]
+    align_target <- figure_normalize_row_align(seed$row_align %||% figure_requested_row_align())
     if (all(is.finite(vals)) && all(abs(vals - target) <= 0.5) &&
         identical(mode_now, mode_target) && identical(basis_now, basis_target) &&
         identical(title_align_now, title_align_target) &&
-        identical(policy_now, policy_target) && identical(layout_now, layout_target)) {
+        identical(policy_now, policy_target) && identical(layout_now, layout_target) &&
+        identical(scope_now, scope_target) && identical(align_now, align_target)) {
       diag_log("FIGURE-CONTROL-RESTORE", paste0(
         "release layout_mode=", layout_now, " size_mode=", mode_now,
         " basis=", basis_now, " title_align=", title_align_now,
-        " autofit_policy=", policy_now
+        " autofit_policy=", policy_now, " column_scope=", scope_now,
+        " row_align=", align_now
       ))
       figure_control_restore_seed(NULL)
     }
@@ -92,6 +98,8 @@
     title_align <- "none"
     layout_mode <- if (!is.null(restore_seed)) as.character(restore_seed$layout_mode %||% "row") else as.character(input$figure_layout_mode %||% "row")
     if (!layout_mode %in% c("row", "free")) layout_mode <- "row"
+    column_scope <- figure_normalize_column_scope(if (!is.null(restore_seed)) restore_seed$column_scope else input$figure_column_scope)
+    row_align <- figure_normalize_row_align(if (!is.null(restore_seed)) restore_seed$row_align else input$figure_row_align)
     autofit_policy <- if (!is.null(restore_seed)) as.character(restore_seed$autofit_policy %||% "live") else as.character(input$figure_autofit_policy %||% "live")
     if (!autofit_policy %in% c("live", "manual", "lock")) autofit_policy <- "live"
     if (!is.finite(fw) || fw < 300) fw <- 1600
@@ -189,6 +197,8 @@
     figure_requested_size_basis(size_basis)
     figure_requested_title_align(title_align)
     figure_requested_layout_mode(layout_mode)
+    figure_requested_column_scope(column_scope)
+    figure_requested_row_align(row_align)
     # Auto-fit policy has a single owner in its dedicated observer below.
     figure_requested_external_assets(isolate(figure_external_assets()))
     figure_requested_ids(ids)
@@ -710,13 +720,18 @@
     gx <- figure_requested_gap_x()
     gy <- figure_requested_gap_y()
     layout_mode <- figure_requested_layout_mode()
+    column_scope <- figure_requested_column_scope()
+    row_align <- figure_requested_row_align()
     if (!layout_mode %in% c("row", "free")) layout_mode <- "row"
     if (identical(layout_mode, "free")) {
       source_sizes <- figure_source_sizes()
       seeded <- figure_seed_free_geometry(
         layout,
         row_rects = if (identical(mode, "auto")) {
-          figure_auto_layout_geometry(layout, source_sizes, geo_ovs, gx, gy, figure_auto_outer_margin(), size_basis = basis, title_align = title_align)$rects
+          # Free positioning keeps its original seed geometry. Row-local spacing
+          # is only applied in Row mode, never when Free mode is active.
+          figure_auto_layout_geometry(layout, source_sizes, geo_ovs, gx, gy, figure_auto_outer_margin(),
+                                      size_basis = basis, title_align = title_align)$rects
         } else {
           figure_layout_rects(layout, figure_requested_width(), figure_requested_height(), gx, gy)
         }
@@ -736,7 +751,8 @@
       source_sizes <- figure_source_sizes()
       geo <- figure_auto_layout_geometry(
         layout, source_sizes, geo_ovs,
-        gx, gy, figure_auto_outer_margin(), size_basis = basis, title_align = title_align
+        gx, gy, figure_auto_outer_margin(), size_basis = basis, title_align = title_align,
+        column_scope = column_scope, row_align = row_align
       )
       geo <- figure_expand_auto_canvas_for_free_legends(geo, source_sizes, geo_ovs)
       for (rect in geo$rects %||% list()) {
@@ -803,7 +819,7 @@
     geo <- figure_fixed_basis_layout_geometry(
       layout, source_sizes, geo_ovs,
       canvas_w = cw, canvas_h = ch, gap_x = gx, gap_y = gy, size_basis = basis,
-      title_align = title_align
+      title_align = title_align, column_scope = column_scope
     )
     rects <- geo$rects %||% list()
     fit_sig <- if (length(rects)) paste(vapply(rects, function(z) {
@@ -1418,6 +1434,10 @@
     meta <- graph_meta()
     external_assets <- figure_requested_external_assets()
     rects <- geo$rects
+    figure_annotation_import_revision()
+    canvas_annotations <- figure_annotations_on_canvas(isolate(figure_annotations()), rects,
+      figure_source_sizes(), isolate(figure_requested_overrides()))
+
     selected_key <- isolate(figure_selected_panel_key())
 
     grid_cells <- lapply(rects, function(rect) {
@@ -1495,10 +1515,20 @@
                 uiOutput(paste0("figure_cell_label_layer_", rect$key))
               })
             ),
+            tags$svg(
+              class="figure-canvas-annotation-layer", xmlns="http://www.w3.org/2000/svg",
+              viewBox=sprintf("0 0 %.4f %.4f", canvas_w, canvas_h),
+              width=sprintf("%.4f", canvas_w), height=sprintf("%.4f", canvas_h),
+              `data-annotation-geometry`=figure_annotation_geometry_json,
+              `data-annotations`=as.character(jsonlite::toJSON(
+                canvas_annotations, auto_unbox=TRUE, null="null")),
+              HTML(figure_annotation_svg_inner(canvas_annotations))
+            ),
             div(class = "figure-canvas-interaction-layer")
           )
         )
       ),
+      annotationPaletteUI(),
       div(
         class = "figure-preview-hscroll",
         `aria-label` = "Figure horizontal scroll",
@@ -1526,6 +1556,8 @@
     canvas_w <- suppressWarnings(as.numeric(preview_geo$canvas_width)[1])
     canvas_h <- suppressWarnings(as.numeric(preview_geo$canvas_height)[1])
     export_rects <- preview_geo$rects %||% list()
+    canvas_annotations <- figure_annotations_on_canvas(isolate(figure_annotations()), export_rects,
+      isolate(figure_source_sizes()), overrides)
     if (!is.finite(canvas_w) || canvas_w <= 0 || !is.finite(canvas_h) || canvas_h <= 0) {
       stop("Figure Preview geometryを取得できませんでした。")
     }
@@ -1701,6 +1733,7 @@
         external_assets = isolate(figure_requested_external_assets()),
         inset_snapshots = isolate(figure_inset_preview_cache()),
         persisted_previews = persisted,
+        annotations = canvas_annotations,
         reference_res = ref_res
       )
       if (isTRUE(vector_pdf_mode)) {
@@ -1744,6 +1777,7 @@
         external_assets = isolate(figure_requested_external_assets()),
         inset_snapshots = isolate(figure_inset_preview_cache()),
         persisted_previews = persisted,
+        annotations = canvas_annotations,
         reference_res = ref_res,
         diag = function(tag, message) {
           diag_log(paste0("FIGURE-PPTX-", tag), message)
@@ -1773,6 +1807,7 @@
         external_assets = isolate(figure_requested_external_assets()),
         inset_snapshots = isolate(figure_inset_preview_cache()),
         persisted_previews = persisted,
+        annotations = canvas_annotations,
         reference_res = ref_res
       )
       diag_log(
@@ -1791,7 +1826,8 @@
         rects = export_rects,
         external_assets = isolate(figure_requested_external_assets()),
         inset_snapshots = isolate(figure_inset_preview_cache()),
-        persisted_previews = persisted
+        persisted_previews = persisted,
+        annotations = canvas_annotations
       )
     }
     if (is.list(draw_summary) && length(draw_summary$missing_ids %||% character(0))) {

@@ -403,7 +403,6 @@
       activation_is_current = function(generation) editor_activation_current(generation),
       state_capture_deferred = graph_project_capture_deferred,
       persistent_shell = TRUE,
-      shared_style_library = shared_style_library,
       browser_patch_override = function() {
         if (exists("graph_browser_patch_override_for_owner", mode = "function", inherits = TRUE)) {
           return(graph_browser_patch_override_for_owner(graph_single_owner()))
@@ -549,36 +548,6 @@
           id = id
         )
         invisible(TRUE)
-      },
-      on_shared_style_library_open = function() {
-        showModal(figureSharedStyleLibraryModalUI())
-        invisible(TRUE)
-      },
-      on_shared_style_library_change = function(library_now) {
-        owner <- graph_single_owner()
-        if (!nzchar(owner)) return(invisible(FALSE))
-
-        # Graph -> Shared Library write-through is valid only while the
-        # persistent Editor still owns the current canonical revision.
-        # Library -> Graph application advances/invalidate that revision first;
-        # any delayed observer from the stale Editor must therefore be rejected
-        # exactly like ordinary stale GraphState publication.
-        if (!graph_single_revision_is_current(owner)) {
-          lease <- isolate(graph_single_editor_lease())
-          diag_log(
-            "SHARED-STYLE-LIBRARY-SKIP",
-            paste0(
-              "source=graph-editor stale-lease lease_revision=",
-              as.integer(lease$revision %||% -1L),
-              " canonical_revision=",
-              as.integer(graph_state_revision_value(owner) %||% 0L)
-            ),
-            id = owner
-          )
-          return(invisible(FALSE))
-        }
-
-        shared_style_commit_library(library_now, source = "graph-editor", skip_graph_id = owner)
       },
       on_state_change = function(state_now) {
         if (isTRUE(isolate(graph_single_editor_loading()))) return(invisible(NULL))

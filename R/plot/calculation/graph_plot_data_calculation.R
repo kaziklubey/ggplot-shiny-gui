@@ -10,9 +10,10 @@ compute_plot_data <- function() {
     )
     bar_count_mode <- identical(plot_type_now, "bar") && !requires_y
 
+    scatter <- identical(plot_type_now, "scatter")
     shiny::validate(shiny::need(
       !is.null(x_now) && length(x_now) && x_now %in% names(d),
-      "X列を選択してください。"
+      if (scatter) "MappingのX軸で、Y軸と別の数値列を選択してください。" else "X列を選択してください。"
     ))
     if (requires_y) {
       shiny::validate(shiny::need(
@@ -67,38 +68,21 @@ compute_plot_data <- function() {
       shiny::validate(shiny::need(nrow(d) > 0, "Y列に数値データがありません。"))
     }
 
-    if (identical(graph_plot_value("type", input$plot_type %||% "line"), "scatter")) {
-      x_num_test <- suppressWarnings(as.numeric(d[[xvar_now]]))
-      shiny::validate(shiny::need(
-        sum(is.finite(x_num_test)) > 0L,
-        "散布図のX軸には数値列を選択してください。"
-      ))
-    }
-
-    # X軸:
-    # 散布図では回帰・相関用に数値Xを保持する。
-    # それ以外のカテゴリ型プロットでは設定順をfactor levelへ反映する。
-    if (has_selection(xvar_now) && xvar_now %in% names(d)) {
-      if (identical(graph_plot_value("type", input$plot_type %||% "line"), "scatter")) {
-        if (!is.numeric(d[[xvar_now]])) {
-          x_chr <- trimws(as.character(d[[xvar_now]]))
-          present <- !is.na(x_chr) & nzchar(x_chr)
-          x_num <- suppressWarnings(as.numeric(x_chr))
-
-          # Convert character numerics only when every present value converts.
-          # Mixed columns such as 1, 2, Control remain categorical instead of
-          # silently dropping Control.
-          if (any(present) && all(is.finite(x_num[present]))) {
-            d[[xvar_now]] <- x_num
-          } else {
-            obs_x <- unique(x_chr[present])
-            d[[xvar_now]] <- factor(x_chr, levels = obs_x)
-          }
-        }
+    # Scatter uses the same coercion contract as its Mapping choices.
+    # Keep every mixed-text label, rather than dropping nonnumeric rows.
+    if (scatter) {
+      x_values <- graph_scatter_x_values(d[[xvar_now]])
+      shiny::validate(shiny::need(x_values$usable,
+        paste0("散布図のX列「", xvar_now, "」に表示できる数値がありません。",
+               " Mappingで数値列を選ぶか、データ絞り込みを確認してください。")))
+      d[[xvar_now]] <- if (isTRUE(x_values$mixed)) {
+        factor(x_values$text, levels = unique(x_values$text[x_values$present]))
       } else {
-        xl <- get_saved_order("x", xvar_now, unique(as.character(d[[xvar_now]])))
-        d[[xvar_now]] <- factor(as.character(d[[xvar_now]]), levels = xl)
+        x_values$numeric
       }
+    } else {
+      xl <- get_saved_order("x", xvar_now, unique(as.character(d[[xvar_now]])))
+      d[[xvar_now]] <- factor(as.character(d[[xvar_now]]), levels = xl)
     }
 
     groupvar_now <- graph_mapping_value("position", input$groupvar %||% "")

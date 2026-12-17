@@ -142,3 +142,73 @@ figure_shared_track_rects <- function(layout, canvas_w, canvas_h, gap_x = 12, ga
   }
   rects
 }
+
+# Independent Fixed-Canvas column ratios (authored per Row). Keep them separate
+# from the legacy Figure-wide column-ratio vector; neither edits Graph sizes.
+figure_normalize_column_scope <- function(x) {
+  x <- as.character(x %||% "shared")[1]
+  if (length(x) != 1L || is.na(x) || !x %in% c("shared", "row")) "shared" else x
+}
+
+figure_normalize_row_align <- function(x) {
+  x <- as.character(x %||% "left")[1]
+  if (length(x) != 1L || is.na(x) || !x %in% c("left", "center", "right")) "left" else x
+}
+
+figure_row_column_ratios <- function(layout, row) {
+  row <- suppressWarnings(as.integer(row)[1])
+  if (!is.finite(row) || row < 1L || row > length(layout)) return(numeric())
+  n <- length(layout[[row]]$cells %||% list())
+  if (!n) return(numeric())
+  saved <- suppressWarnings(as.numeric(layout[[row]]$column_ratios))
+  fallback <- figure_shared_column_ratios(layout)
+  if (length(fallback) < n) fallback <- c(fallback, rep(1, n - length(fallback)))
+  out <- fallback[seq_len(n)]
+  if (length(saved)) {
+    take <- seq_len(min(length(saved), n))
+    good <- is.finite(saved[take]) & saved[take] > 0
+    out[take[good]] <- pmax(saved[take[good]], 0.1)
+  }
+  pmax(out, 0.1)
+}
+
+figure_set_row_column_ratio <- function(layout, row, col, value) {
+  rr <- suppressWarnings(as.integer(row)[1]); cc <- suppressWarnings(as.integer(col)[1])
+  value <- suppressWarnings(as.numeric(value)[1])
+  if (!is.finite(rr) || rr < 1L || rr > length(layout) ||
+      !is.finite(cc) || cc < 1L || !is.finite(value) || value <= 0) return(layout)
+  ratios <- figure_row_column_ratios(layout, rr)
+  if (cc > length(ratios)) return(layout)
+  ratios[[cc]] <- max(value, 0.1)
+  layout[[rr]]$column_ratios <- ratios
+  layout
+}
+
+figure_row_track_rects <- function(layout, canvas_w, canvas_h, gap_x = 12, gap_y = 12) {
+  # Reuse the one Fixed slot constructor and the shared row-height allocator.
+  # Only replace each Row's X origin and width from its own ratio vector.
+  rects <- figure_shared_track_rects(layout, canvas_w, canvas_h, gap_x, gap_y)
+  if (!length(rects)) return(rects)
+  gx <- suppressWarnings(as.numeric(gap_x)[1])
+  if (!is.finite(gx) || gx < 0) gx <- 0
+  cw <- suppressWarnings(as.numeric(canvas_w)[1])
+  if (!is.finite(cw) || cw <= 0) cw <- 1
+  for (rr in seq_along(layout)) {
+    ratios <- figure_row_column_ratios(layout, rr)
+    n <- length(ratios)
+    if (!n) next
+    extras <- figure_row_gap_extras(layout[[rr]])
+    available <- max(1, cw - gx * (n - 1L) - sum(extras))
+    ww <- available * ratios / sum(ratios)
+    gaps <- gx + extras
+    xs <- c(0, head(cumsum(ww + gaps), -1L))
+    for (ii in seq_along(rects)) {
+      if (!identical(rects[[ii]]$row, rr)) next
+      cc <- rects[[ii]]$col
+      rects[[ii]]$x <- xs[[cc]]
+      rects[[ii]]$width <- ww[[cc]]
+      rects[[ii]]$track_column_ratio <- ratios[[cc]]
+    }
+  }
+  rects
+}

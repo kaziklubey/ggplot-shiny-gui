@@ -31,7 +31,6 @@
   output$display_labels_ui <- renderUI({
     graph_cold_diag_measure("output$display_labels_ui", function() {
       style_restore_epoch()
-      shared_style_ui_epoch()
       topology <- display_label_topology()
       if (is.null(topology)) return(NULL)
       label_state <- isolate(level_labels())
@@ -131,10 +130,7 @@
         changed <- TRUE
       }
     }
-    if (changed) {
-      level_labels(labels)
-      shared_style_mark_user_edit("level-label")
-    }
+    if (changed) level_labels(labels)
     invisible(changed)
   }
 

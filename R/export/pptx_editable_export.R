@@ -128,13 +128,106 @@ pptx_validate_package_structure <- function(path) {
   invisible(TRUE)
 }
 
+# rvg 0.3.4 hands a clipped polygon with zero vertices to its DrawingML
+# path writer. A wholly clipped triangle (pch 17) is sufficient to crash R.
+# Keep the original grid point machinery; mask only non-intersecting point
+# outlines on this device, after the Figure/plot/axis viewports are active.
+pptx_active_clip_inches <- function() {
+  ns <- asNamespace("grid")
+  call <- get("grid.Call", envir = ns, inherits = FALSE)
+  vp <- call(get("C_currentViewport", envir = ns, inherits = FALSE))
+  r <- vp$cliprect
+  if (length(r) != 4L || any(!is.finite(r))) {
+    stop("編集可能PowerPointの描画範囲を取得できませんでした。")
+  }
+  dev <- grDevices::dev.size("in")
+  xr <- sort(graphics::grconvertX(r[c(1L, 3L)], "device", "inches"))
+  yr <- sort(graphics::grconvertY(r[c(2L, 4L)], "device", "inches"))
+  c(max(0, xr[1L]), min(dev[1L], xr[2L]), max(0, yr[1L]), min(dev[2L], yr[2L]))
+}
+
+# Clip an outline against the four rectangle edges to distinguish a genuinely
+# visible edge/corner marker from one whose bounding box only appears to touch.
+pptx_point_outline_visible <- function(x, y, rect) {
+  xy <- cbind(x, y)
+  if (nrow(xy) < 3L || !all(is.finite(xy))) return(TRUE)
+  cols <- c(1L, 1L, 2L, 2L)
+  signs <- c(1, -1, 1, -1)
+  for (k in seq_along(rect)) {
+    j <- cols[k]
+    d <- (xy[, j] - rect[k]) * signs[k]
+    if (all(d < 0)) return(FALSE)
+    if (all(d >= 0)) next
+    prev <- c(nrow(xy), seq_len(nrow(xy) - 1L))
+    out <- lapply(seq_len(nrow(xy)), function(i) {
+      a <- prev[i]
+      section <- if (d[i] >= 0) xy[i, , drop = FALSE] else NULL
+      if ((d[a] >= 0) != (d[i] >= 0)) {
+        t <- d[a] / (d[a] - d[i])
+        hit <- xy[a, ] + t * (xy[i, ] - xy[a, ])
+        section <- rbind(hit, section)
+      }
+      section
+    })
+    xy <- do.call(rbind, out)
+  }
+  # The rvg clipper collapses vertices separated by <= .01 device points.
+  # Do not submit a marker that has clipped down to a degenerate sliver.
+  nrow(xy) >= 3L && max(diff(range(xy[, 1L])), diff(range(xy[, 2L]))) > .01 / 72
+}
+
+makeContent.app_pptx_points <- function(x) {
+  class(x) <- setdiff(class(x), "app_pptx_points")
+  if (!length(x$x) || !length(x$y)) return(x)
+  ctr <- grid::deviceLoc(x$x, x$y, valueOnly = TRUE)
+  rect <- pptx_active_clip_inches()
+  outside <- which(ctr$x < rect[1L] | ctr$x > rect[2L] | ctr$y < rect[3L] | ctr$y > rect[4L])
+  if (!length(outside)) return(x)
+  shape <- x
+  # makeContent runs with this grob's viewport and gpar already applied.
+  # Reapplying them here would move or rescale the calculated outlines.
+  shape$vp <- NULL
+  shape$gp <- NULL
+  outlines <- grid::grobCoords(shape, closed = TRUE)
+  discard <- vapply(outside, function(i) {
+    if (i > length(outlines)) return(FALSE)
+    z <- outlines[[i]]
+    # Open marker strokes don't use the polygon clipping code.
+    if (length(z$x) < 3L) return(FALSE)
+    loc <- grid::deviceLoc(grid::unit(z$x, "inches"), grid::unit(z$y, "inches"), valueOnly = TRUE)
+    !pptx_point_outline_visible(loc$x, loc$y, rect)
+  }, logical(1))
+  if (any(discard)) {
+    # Keep vector indices stable so pch, size, colours and alpha stay paired.
+    x$x <- rep(x$x, length.out = length(ctr$x))
+    x$x[outside[discard]] <- grid::unit(NA_real_, "inches")
+  }
+  x
+}
+
+registerS3method("makeContent", "app_pptx_points", makeContent.app_pptx_points,
+  envir = asNamespace("grid"))
+
+pptx_draw_grob <- function(grob) {
+  mark <- function(g) {
+    if (inherits(g, "points")) {
+      class(g) <- c("app_pptx_points", class(g))
+    } else {
+      if (inherits(g, "gtable") && length(g$grobs)) g$grobs <- lapply(g$grobs, mark)
+      if (inherits(g, "gTree") && length(g$children)) g$children[] <- lapply(g$children, mark)
+    }
+    g
+  }
+  grid::grid.draw(mark(grob))
+}
+
 pptx_add_editable_ggplot <- function(doc, plot, left, top, width, height, label) {
-  if (!inherits(plot, "ggplot")) stop("PowerPointへ追加するggplotが不正です。")
+  if (!inherits(plot, c("ggplot", "grob"))) stop("PowerPointへ追加する描画が不正です。")
   vals <- suppressWarnings(as.numeric(c(left, top, width, height)))
   if (length(vals) != 4L || any(!is.finite(vals)) || vals[3] <= 0 || vals[4] <= 0) {
     stop("PowerPointのGraph配置サイズが不正です。")
   }
-  vg <- rvg::dml(ggobj = plot, bg = "transparent", editable = TRUE)
+  vg <- rvg::dml(code = pptx_draw_grob(app_plot_grob(plot)), bg = "transparent", editable = TRUE)
   officer::ph_with(
     doc,
     value = vg,
@@ -208,7 +301,57 @@ pptx_group_reassign_shape_ids <- function(group, ns, next_id) {
   next_id
 }
 
-pptx_flatten_editable_groups <- function(path, label_prefix = "ggplot-editable-") {
+# Scale the emitted editable shape, not its custom path coordinates: path
+# geometry is normalized by a:xfrm, while stroke/font sizes are absolute.
+pptx_transform_recorded_shape <- function(node, ns, job) {
+  assign <- function(nodes, attr, f) {
+    for (n in nodes) {
+      val <- suppressWarnings(as.numeric(xml2::xml_attr(n, attr)))
+      if (is.finite(val)) xml2::xml_set_attr(n, attr, sprintf("%.0f", f(val)))
+    }
+  }
+  find <- function(path) xml2::xml_find_all(node, path, ns)
+  sc <- job$scale
+  for (pair in list(c("x", "dx"), c("y", "dy"))) {
+    assign(find("./p:spPr/a:xfrm/a:off"), pair[1], function(v) v*sc+job[[pair[2]]])
+  }
+  for (attr in c("cx", "cy")) {
+    assign(find("./p:spPr/a:xfrm/a:ext"), attr, function(v) if (v==0) 0 else max(1, v*sc))
+  }
+  assign(find("./p:spPr/a:ln"), "w", function(v) min(20116800, v*sc))
+  assign(find(".//a:rPr | .//a:defRPr | .//a:endParaRPr"), "sz",
+         function(v) max(100, min(400000, v*sc)))
+  for (attr in c("lIns", "rIns", "tIns", "bIns")) {
+    assign(find(".//a:bodyPr"), attr, function(v) v*sc)
+  }
+}
+
+pptx_apply_figure_scale_records <- function(group, ns, jobs) {
+  if (!length(jobs)) return(invisible(NULL))
+  nodes <- xml2::xml_children(group)
+  labels <- vapply(nodes, function(n) {
+    t <- xml2::xml_find_all(n, "./p:txBody/a:p/a:r/a:t", ns)
+    paste0(xml2::xml_text(t), collapse="")
+  }, character(1))
+  pos <- 0L
+  for (job in jobs) {
+    first <- which(labels == job$start)
+    last <- which(labels == job$end)
+    if (length(first) != 1L || length(last) != 1L || first <= pos || last <= first) {
+      stop("PPTXの縮小Graph記録を識別できませんでした。")
+    }
+    if (last > first+1L) {
+      for (i in seq.int(first+1L, last-1L)) {
+        pptx_transform_recorded_shape(nodes[[i]], ns, job)
+      }
+    }
+    xml2::xml_remove(nodes[c(first, last)])
+    pos <- last
+  }
+  invisible(NULL)
+}
+
+pptx_flatten_editable_groups <- function(path, label_prefix = "ggplot-editable-", scale_jobs = list()) {
   pptx_editable_require()
   path <- as.character(path %||% "")[1]
   if (!nzchar(path) || !file.exists(path)) {
@@ -232,6 +375,7 @@ pptx_flatten_editable_groups <- function(path, label_prefix = "ggplot-editable-"
   flattened <- 0L
   skipped_nonidentity <- 0L
   exposed_elements <- 0L
+  scale_records_applied <- FALSE
   for (slide_path in slide_files) {
     doc <- xml2::read_xml(slide_path)
     ns <- xml2::xml_ns(doc)
@@ -252,6 +396,10 @@ pptx_flatten_editable_groups <- function(path, label_prefix = "ggplot-editable-"
         skipped_nonidentity <- skipped_nonidentity + 1L
         next
       }
+      if (length(scale_jobs) && !scale_records_applied) {
+        pptx_apply_figure_scale_records(group, ns, scale_jobs)
+        scale_records_applied <- TRUE
+      }
       next_id <- pptx_group_reassign_shape_ids(group, ns, next_id)
       children <- xml2::xml_children(group)
       keep <- !xml2::xml_name(children) %in% c("nvGrpSpPr", "grpSpPr")
@@ -267,6 +415,8 @@ pptx_flatten_editable_groups <- function(path, label_prefix = "ggplot-editable-"
     }
     xml2::write_xml(doc, slide_path, options = "format")
   }
+
+  if (length(scale_jobs) && !scale_records_applied) stop("PPTXの縮小Graph記録がありません。")
 
   # Export-only compatibility normalization. Canonical app text is untouched;
   # only the Office XML payload is rewritten. RC13.3 starts with the one

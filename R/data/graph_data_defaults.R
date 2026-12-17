@@ -256,6 +256,11 @@ graph_state_migrate_current <- function(state) {
   st <- graph_style_migrate_v6(state$style %||% list())
   ap <- st$appearance %||% list()
   if (!is.list(ap)) ap <- list()
+  # In older Scatter states the categorical-label toggle was inactive.
+  # Preserve their visible numeric ticks when making the toggle available.
+  if (identical(pl$type, "scatter") && is.null(legacy_ap$x_title_visibility)) {
+    ap$x_tick_labels_show <- TRUE
+  }
   alpha <- suppressWarnings(as.numeric(graph_state_scalar(ap$scatter_point_alpha, 0.90)))
   if (!is.finite(alpha)) alpha <- 0.90
   ap$scatter_point_alpha <- max(0, min(1, alpha))
@@ -302,6 +307,7 @@ graph_state_prepare_replay_snapshot <- function(state) {
   state <- graph_import_group_styles(state)
   state <- graph_normalize_legend_state(state)
   state$plot_filter <- graph_plot_filter_normalize(state$plot_filter)
+  state$annotations <- graph_annotations_normalize(state$annotations)
 
   # Replay does not require saved choice vectors or a browser-readback gate.
   # Choices are derived from canonical data/reshape at replay time and ordinary

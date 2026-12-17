@@ -101,13 +101,15 @@
     edit_states_now <- edit_states_now[intersect(names(edit_states_now), as.character(meta_now$id))]
 
     list(
-      version = 12L,
+      version = 13L,
       renderer_schema = "asset-layer-v7-editable-graph-snapshot",
       autofit_policy = as.character(if (!is.null(seed)) seed$autofit_policy %||% "live" else isolate(figure_requested_autofit_policy()) %||% "live"),
       size_mode = as.character(if (!is.null(seed)) seed$mode %||% "fixed" else isolate(figure_requested_size_mode()) %||% "fixed"),
       size_basis = figure_normalize_alignment_basis(if (!is.null(seed)) seed$basis %||% "panel_legend" else isolate(figure_requested_size_basis()) %||% "panel_legend"),
       title_align = as.character(if (!is.null(seed)) seed$title_align %||% "none" else isolate(figure_requested_title_align()) %||% "none"),
       layout_mode = as.character(if (!is.null(seed)) seed$layout_mode %||% "row" else isolate(figure_requested_layout_mode()) %||% "row"),
+      column_scope = figure_normalize_column_scope(if (!is.null(seed)) seed$column_scope else isolate(figure_requested_column_scope())),
+      row_align = figure_normalize_row_align(if (!is.null(seed)) seed$row_align else isolate(figure_requested_row_align())),
       free_canvas_padding = as.numeric(if (!is.null(seed)) seed$free_padding %||% 24 else isolate(figure_requested_free_padding()) %||% 24),
       external_assets = isolate(figure_external_assets()),
       canvas_width = min(max(cw, 300), 6000),
@@ -117,6 +119,7 @@
       column_ratios = figure_shared_column_ratios(layout_now),
       layout = figure_reindex_layout(layout_now),
       overrides = overrides_now,
+      annotations = figure_annotation_normalize_all(isolate(figure_annotations())),
       editable_graph_states = edit_states_now
     )
   }
@@ -133,7 +136,6 @@
     # Project restore owns one atomic canonical replacement. Clear the previous
     # Figure runtime exactly once; requested/render state is activation-owned.
     reset_figure_runtime()
-    shared_style_graph_replay_pending(NULL)
     figure_inspector_folds(list())
     # Live plot objects are never persisted. F1-5p does persist the lightweight
     # editable GraphState copy separately from SVG preview caches.
@@ -141,13 +143,14 @@
 
     if (is.null(saved) || !is.list(saved)) {
       figure_layout_initialized(FALSE)
+      figure_annotations(list())
       figure_layout_state(figure_default_layout_state())
       figure_override_drafts(list())
       figure_autofit_revision(0L)
       figure_geometry_revision(0L)
       figure_reorder_undo(NULL)
       figure_edit_states(list())
-      figure_control_restore_seed(list(width = 1600, height = 1000, gap_x = 12, gap_y = 12, mode = "auto", basis = "panel_legend", title_align = "none", layout_mode = "row", autofit_policy = "live", free_padding = 24))
+      figure_control_restore_seed(list(width = 1600, height = 1000, gap_x = 12, gap_y = 12, mode = "auto", basis = "panel_legend", title_align = "none", layout_mode = "row", autofit_policy = "live", free_padding = 24, column_scope = "shared", row_align = "left"))
       diag_log("FIGURE-RESTORE", "canonical default staged; runtime=dormant")
       return(invisible(FALSE))
     }
@@ -181,6 +184,8 @@
     title_align <- "none"
     layout_mode <- as.character(saved$layout_mode %||% "row")[1]
     if (!layout_mode %in% c("row", "free")) layout_mode <- "row"
+    column_scope <- figure_normalize_column_scope(saved$column_scope)
+    row_align <- figure_normalize_row_align(saved$row_align)
     autofit_policy <- as.character(saved$autofit_policy %||% "live")[1]
     if (!autofit_policy %in% c("live", "manual", "lock")) autofit_policy <- "live"
     free_padding <- suppressWarnings(as.numeric(saved$free_canvas_padding %||% 24)[1])
@@ -212,6 +217,18 @@
     )
     layout <- figure_reindex_layout(layout)
     for (r in seq_along(layout)) {
+      # Stored adjacency follows Graph source identities, not positional keys.
+      # Migrate the two endpoints before the layout sanitizer prunes stale pairs.
+      pairs <- layout[[r]]$gap_pairs %||% list()
+      layout[[r]]$gap_pairs <- lapply(pairs, function(pair) {
+        for (field in c("left", "right")) {
+          old <- as.character(pair[[field]] %||% "")[1]
+          pair[[field]] <- if (old %in% names(id_map)) {
+            as.character(id_map[[old]])
+          } else if (old %in% names(external_assets)) old else ""
+        }
+        pair
+      })
       for (c in seq_along(layout[[r]]$cells)) {
         source_type <- as.character(layout[[r]]$cells[[c]]$source_type %||% "internal_graph")
         old_id <- as.character(layout[[r]]$cells[[c]]$source_id %||% layout[[r]]$cells[[c]]$id %||% "")
@@ -323,10 +340,6 @@
         if (!nzchar(new_id) || !new_id %in% valid_graph_ids) next
         st_edit <- saved_edit_states[[old_id]]
         if (is.list(st_edit)) {
-          # Figure snapshots are already materialized: do not resync them with
-          # the old Project's Library (Figure must remain frozen).
-          st_edit <- shared_style_normalize_graph_state(st_edit)
-          st_edit$style$shared_library <- shared_style_default_binding()
           mapped_edit_states[[new_id]] <- graph_state_prepare_replay_snapshot(st_edit)
         }
       }
@@ -339,12 +352,14 @@
     # Mark initialized before publishing layout so the metadata sanitizer does
     # not auto-fill restored blank cells with different Graphs.
     figure_layout_initialized(TRUE)
+    figure_annotations(figure_annotations_remap(saved$annotations, id_map))
     figure_layout_state(layout)
     figure_override_drafts(new_overrides)
     figure_autofit_revision(0L)
     figure_reorder_undo(NULL)
     figure_external_assets(external_assets)
-    figure_control_restore_seed(list(width = cw, height = ch, gap_x = gx, gap_y = gy, mode = size_mode, basis = size_basis, title_align = title_align, layout_mode = layout_mode, autofit_policy = autofit_policy, free_padding = free_padding))
+    figure_control_restore_seed(list(width = cw, height = ch, gap_x = gx, gap_y = gy, mode = size_mode, basis = size_basis, title_align = title_align, layout_mode = layout_mode, autofit_policy = autofit_policy, free_padding = free_padding,
+                                     column_scope = column_scope, row_align = row_align))
     diag_log(
       "FIGURE-RESTORE",
       paste0(
@@ -401,8 +416,6 @@
         remember_save_destination = isTRUE(shiny::isolate(project_remember_pref()))
       ),
       project_palette = list(schema_version = 1L, imported_colors = isolate(project_palette_imported())),
-      # Retired Shared Style Library is accepted on old-Project import only;
-      # concrete Graph/Figure settings are saved, never new cross-Graph bindings.
       graphs = graphs,
       figure = figure_state_for_save()
     )
@@ -1288,16 +1301,6 @@
     session$sendCustomMessage("figure-collapse-workspace-controls", list(reason = "project-load"))
 
     project_palette_imported(project_palette_normalize_colors((cfg$project_palette %||% list())$imported_colors %||% character(0)))
-    shared_cfg <- cfg$shared_style %||% list()
-    restored_library <- shared_style_normalize_library(shared_cfg$library %||% NULL)
-    shared_style_library(restored_library)
-    # Figure no longer has a Shared Style auto-sync mode. Older projects may
-    # contain shared_style$figure_sync; it is intentionally ignored so Figure
-    # remains a frozen owner until an explicit Common Settings apply.
-    diag_log(
-      "SHARED-STYLE-RESTORE",
-      paste0("items=", length(restored_library$items), " figure_sync=retired")
-    )
 
     loaded_uuid <- as.character(cfg$project_uuid %||% "")
     uuid_was_missing <- !valid_project_uuid(loaded_uuid)
@@ -1326,7 +1329,7 @@
 
     # Project単位の保存先記憶設定を復元する。
     popt <- cfg$project_options
-    remember_restore <- if (is.null(popt)) FALSE else isTRUE(popt$remember_save_destination)
+    remember_restore <- isTRUE(popt$remember_save_destination %||% PROJECT_REMEMBER_SAVE_DESTINATION_DEFAULT)
     project_remember_pref(remember_restore)
     updateCheckboxInput(session, "remember_project_save_destination", value = remember_restore)
     if (remember_restore) {
@@ -1396,12 +1399,6 @@
     for (i in seq_along(entries)) {
       e <- entries[[i]]
       st <- if (!is.null(e$state)) e$state else e
-      st <- shared_style_normalize_graph_state(st)
-      # One-time legacy migration: materialize the old Library values, then
-      # discard links. No old shared-style runtime reference survives in the
-      # canonical GraphState after loading this Project.
-      st <- shared_style_apply_to_graph_state(st, restored_library)
-      st$style$shared_library <- shared_style_default_binding()
       old_graph_schema <- suppressWarnings(as.integer(graph_state_scalar(st$schema_version, 0L)))
       if (!is.finite(old_graph_schema)) old_graph_schema <- 0L
       old_style_schema <- suppressWarnings(as.integer(graph_state_scalar((st$style %||% list())$schema_version, 0L)))

@@ -75,15 +75,6 @@ app_function_catalog <- function() {
       stats_selected_id_for_project = list(kind = "Statistics persistence boundary", input = "current selected Analysis + recipes", output = "Graph-local Analysis id or NULL"),
       stats_recipes_for_project = list(kind = "Statistics persistence boundary", input = "current Analysis state", output = "serializable recipes")
     ),
-    shared_style = list(
-      shared_style_normalize_library = list(kind = "pure canonicalizer", input = "Library definition", output = "canonical Shared Library"),
-      shared_style_normalize_binding = list(kind = "pure canonicalizer", input = "per-Graph semantic binding", output = "canonical binding"),
-      shared_style_normalize_graph_state = list(kind = "pure compatibility canonicalizer", input = "GraphState", output = "GraphState with explicit binding metadata"),
-      shared_style_apply_to_graph_state = list(kind = "pure semantic materializer", input = "GraphState + Shared Library", output = "GraphState with concrete style values"),
-      shared_style_update_library_from_graph_state = list(kind = "pure write-through adapter", input = "Shared Library + linked GraphState", output = "updated Library definition"),
-      shared_style_resolve_writeback = list(kind = "pure conflict resolver", input = "current semantic value + linked candidates", output = "unambiguous write-through value"),
-      shared_style_commit_library = list(kind = "server semantic transaction", input = "Shared Library + source", output = "affected Graph propagation")
-    ),
     figure_workflow = list(
       figureWorkflowHeaderUI = list(kind = "UI component", input = "none", output = "workflow header"),
       figureImportWorkflowUI = list(kind = "UI component", input = "none", output = "Figure import step"),

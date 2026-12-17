@@ -30,6 +30,7 @@
     values$reshape_columns <- as.character((state$reshape %||% list())$columns %||% character(0))
     values$line_breaks <- as.character((state$plot %||% list())$line_breaks %||% character(0))
     values$editor_panels <- graph_ui_snapshot_normalize(state$ui_snapshot)$panels
+    values$graph_annotations <- graph_annotations_normalize(state$annotations)
     paths <- graph_browser_input_paths(state)
     keys <- intersect(names(paths), names(values))
     if (!is.null(owned_only)) keys <- intersect(keys, as.character(owned_only))
@@ -64,6 +65,10 @@
 
   graph_browser_patch_normalize <- function(key, path, value, state) {
     key <- as.character(key %||% "")[1]
+    if (identical(key, "graph_annotations")) {
+      if (!is.list(value) && !is.null(value)) return(list(ok=FALSE, message="invalid-annotations"))
+      return(list(ok=TRUE, value=graph_annotations_normalize(value)))
+    }
     if (identical(key, "editor_panels")) {
       if (!is.list(value)) return(list(ok = FALSE, message = "invalid-panels"))
       return(list(ok = TRUE, value = graph_ui_snapshot_normalize(list(panels = value))$panels))
@@ -210,6 +215,13 @@
       }
     }
 
+    old_scatter <- identical(graph_state_scalar(old$plot$type, "line"), "scatter")
+    new_scatter <- identical(graph_state_scalar(new$plot$type, "line"), "scatter")
+    if ((old_scatter || new_scatter) && key %in% c("plot_type", "xvar", "yvar")) {
+      new <- graph_reconcile_scatter_x(new)
+      if (identical(key, "xvar")) normalized$value <- new$mapping$x
+    }
+
     result <- graph_settings_manager_commit_exact(id, new, source = "browser-working-state")
     graph_browser_patch_last_seq[[id]] <- seq
 
@@ -245,11 +257,6 @@
     }
     graph_single_claim_revision(id, reason = "browser-working-state")
     graph_single_mark_editor_visit(id)
-
-    if (key %in% c("xlab", "ylab", "legend_group_title", "legend_colour_title", "legend_fill_title") &&
-        !is.null(mod_now) && is.function(mod_now$shared_style_user_edit)) {
-      try(mod_now$shared_style_user_edit(paste0("browser:", key)), silent = TRUE)
-    }
 
     revision <- graph_render_state_revision_value(id)
     graph_browser_patch_result(id, seq, TRUE, path, key, revision,

@@ -2,9 +2,7 @@
   # Responsibilities:
   # - choose already-imported Figure GraphStates as Figure-only bulk targets;
   # - apply a compact set of frequently used appearance values in one snapshot
-  # rebuild per target (rather than one rebuild per property);
-  # - edit Figure-owned semantic level bindings and explicitly materialize the
-  # current Shared Style Library into those frozen Figure GraphStates.
+  # rebuild per target (rather than one rebuild per property).
   # This runtime never seeds FigureState from GraphState and never writes GraphState.
 
   figure_common_available_ids <- reactive({
@@ -349,7 +347,7 @@
     )
   }, ignoreInit = TRUE)
 
-  # Figure-only colour operation: never binds to the old Shared Style Library.
+  # Figure-only colour operation.
   # List actually rendered Color/Fill levels and active combo colours.
   figure_common_color_records <- reactive({
     ids <- figure_common_selected_ids()
@@ -432,8 +430,6 @@
         if (!is.list(st$style$color_styles[[row$variable]])) st$style$color_styles[[row$variable]] <- list()
         st$style$color_styles[[row$variable]][[row$key]] <- col[[1]]
       }
-      # Old shared-style bindings must not silently overwrite direct edits.
-      if (is.list(st$style$shared_library)) st$style$shared_library <- shared_style_default_binding()
       states[[id]] <- st
       touched <- c(touched, id)
     }

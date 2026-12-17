@@ -57,6 +57,60 @@ figure_num_or <- function(x, fallback = NA_real_, lo = -Inf, hi = Inf) {
   min(max(z, lo), hi)
 }
 
+# A Figure Row gap belongs to the two specific adjacent source identities,
+# not to column numbers. Reindexing a reorder/delete prunes invalid bindings;
+# an unrelated pair can never inherit the empty space.
+figure_row_gap_pairs <- function(row) {
+  cells <- row$cells %||% list()
+  sources <- vapply(cells, function(cell) as.character(cell$id %||% "")[1], character(1))
+  valid <- list()
+  saved <- row$gap_pairs %||% list()
+  if (!is.list(saved) || length(sources) < 2L) return(valid)
+  for (entry in saved) {
+    if (!is.list(entry)) next
+    a <- as.character(entry$left %||% "")[1]
+    b <- as.character(entry$right %||% "")[1]
+    x <- suppressWarnings(as.numeric(entry$extra %||% 0)[1])
+    if (!nzchar(a) || !nzchar(b) || !is.finite(x) || x <= 0 || x > 2000) next
+    if (sum(sources == a) != 1L || sum(sources == b) != 1L) next
+    ia <- which(sources == a)
+    if (ia >= length(sources) || !identical(sources[[ia + 1L]], b)) next
+    key <- paste(a, b, sep = "::")
+    valid[[key]] <- list(left = a, right = b, extra = x)
+  }
+  unname(valid)
+}
+
+figure_row_gap_extras <- function(row) {
+  cells <- row$cells %||% list()
+  n <- length(cells)
+  if (n < 2L) return(numeric())
+  extras <- rep(0, n - 1L)
+  pairs <- figure_row_gap_pairs(row)
+  for (i in seq_len(n - 1L)) {
+    a <- as.character(cells[[i]]$id %||% "")[1]
+    b <- as.character(cells[[i + 1L]]$id %||% "")[1]
+    for (p in pairs) if (identical(p$left, a) && identical(p$right, b)) extras[[i]] <- p$extra
+  }
+  extras
+}
+
+figure_set_row_gap_extra <- function(st, row, left, right, extra) {
+  rr <- suppressWarnings(as.integer(row)[1]); x <- suppressWarnings(as.numeric(extra)[1])
+  if (!is.finite(rr) || rr < 1L || rr > length(st) || !is.finite(x) || x < 0 || x > 2000) return(st)
+  a <- as.character(left %||% "")[1]; b <- as.character(right %||% "")[1]
+  cells <- st[[rr]]$cells %||% list()
+  ids <- vapply(cells, function(cell) as.character(cell$id %||% "")[1], character(1))
+  if (!nzchar(a) || !nzchar(b) || sum(ids == a) != 1L || sum(ids == b) != 1L) return(st)
+  pos <- which(ids == a)
+  if (pos >= length(ids) || !identical(ids[[pos + 1L]], b)) return(st)
+  pairs <- Filter(function(p) !identical(p$left, a) || !identical(p$right, b),
+                  figure_row_gap_pairs(st[[rr]]))
+  if (x > 0) pairs[[length(pairs) + 1L]] <- list(left = a, right = b, extra = x)
+  st[[rr]]$gap_pairs <- pairs
+  st
+}
+
 figure_reindex_layout <- function(st) {
   if (is.null(st) || !is.list(st) || !length(st)) return(list())
   # Figure-wide column ratios are canonical layout metadata. Cell
@@ -112,7 +166,15 @@ figure_reindex_layout <- function(st) {
         label_y = figure_num_or(cell$label_y, 0.02)
       )
     }
-    out[[r]] <- list(row = r, height = hh, ncol = nc, size_basis = basis_override, cells = cells)
+    row_ratios <- suppressWarnings(as.numeric(row$column_ratios))
+    if (length(row_ratios)) {
+      row_ratios <- head(row_ratios, nc)
+      row_ratios[!is.finite(row_ratios) | row_ratios <= 0] <- 1
+      row_ratios <- pmax(row_ratios, 0.1)
+    }
+    out[[r]] <- list(row = r, height = hh, ncol = nc, size_basis = basis_override,
+                     column_ratios = row_ratios, cells = cells,
+                     gap_pairs = figure_row_gap_pairs(list(cells = cells, gap_pairs = row$gap_pairs)))
   }
 
   # Fixed Canvas contract: column ratios are one Figure-wide vector.
@@ -178,7 +240,7 @@ figure_sanitize_layout <- function(st, meta, auto_fill = FALSE, external_assets 
       st[[r]]$cells[[c]]$source_id <- sid
     }
   }
-  st
+  figure_reindex_layout(st)
 }
 
 
@@ -233,6 +295,23 @@ figure_slot_label_payload <- function(cell) {
     label_x = figure_num_or(cell$label_x, 0.06),
     label_y = figure_num_or(cell$label_y, 0.02)
   )
+}
+
+# Panel label size belongs to occupied Figure slots, not to their Graphs.
+figure_resize_panel_labels <- function(layout, size) {
+  updated <- character(0)
+  if (!is.numeric(size) || length(size) != 1L || !is.finite(size) || size < 1) {
+    return(list(layout=layout, changed=updated))
+  }
+  for (r in seq_along(layout)) for (c in seq_along(layout[[r]]$cells)) {
+    cell <- layout[[r]]$cells[[c]]
+    id <- as.character(cell$id %||% "")[1]
+    if (is.na(id) || !nzchar(id)) next
+    if (figure_num_or(cell$label_size, 18, 1, Inf) == size) next
+    layout[[r]]$cells[[c]]$label_size <- size
+    updated <- c(updated, id)
+  }
+  list(layout=layout, changed=unique(updated))
 }
 
 figure_strip_slot_label_fields_from_override <- function(ov) {
@@ -380,6 +459,8 @@ figure_default_workspace_state <- function() {
   list(
     schema_version = "3.80.8-global-column-ui1",
     layout_mode = "row",
+    column_scope = "shared",
+    row_align = "left",
     autofit_policy = "live",
     title_align = "none",
     free_canvas_padding = 24,

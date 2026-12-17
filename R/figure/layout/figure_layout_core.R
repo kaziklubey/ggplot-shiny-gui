@@ -1,10 +1,15 @@
 # R/figure/layout/figure_layout_core.R — Figure geometry primitives and measurements
 # split from figure_layout.R without changing state ownership.
 
-figure_layout_rects <- function(layout, canvas_w, canvas_h, gap_x = 12, gap_y = 12) {
-  # Public Figure geometry entry point. Fixed/seed/export callers all use the
-  # same Figure-wide track allocator; there is no per-Row column fallback.
-  figure_shared_track_rects(figure_reindex_layout(layout), canvas_w, canvas_h, gap_x, gap_y)
+figure_layout_rects <- function(layout, canvas_w, canvas_h, gap_x = 12, gap_y = 12,
+                                column_scope = "shared") {
+  # Fixed slots have one geometry entry point; column scope selects whether
+  # ratios are shared Figure-wide or normalized independently within each Row.
+  layout <- figure_reindex_layout(layout)
+  if (identical(figure_normalize_column_scope(column_scope), "row")) {
+    return(figure_row_track_rects(layout, canvas_w, canvas_h, gap_x, gap_y))
+  }
+  figure_shared_track_rects(layout, canvas_w, canvas_h, gap_x, gap_y)
 }
 
 

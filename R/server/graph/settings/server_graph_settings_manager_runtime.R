@@ -1,6 +1,6 @@
   # Graph/Figure Settings Manager companion data.
   # Canonical GraphState remains server-owned. The in-page and external managers
-  # compare Graph and Figure-owned values, expose Shared Library binding status,
+  # compare Graph and Figure-owned values,
   # and navigate to the one persistent Graph Editor. Writes remain in focused
   # settings runtimes sourced after this file.
 
@@ -57,27 +57,29 @@
     list(
       list(group="基本", label="Plot type", path="plot.type", section="mapping", input="plot_type", apply=FALSE),
       list(group="基本", label="Bar layout", path="plot.bar_layout", section="plot", input="bar_layout", apply=FALSE),
-      list(group="基本", label="Bar value/source", path="plot.bar_value_source", section="mapping", input="bar_value_source", apply=FALSE),
+      list(group="基本", label="Bar value/source", path="plot.bar_value_source", section="data", input="bar_value_source", apply=FALSE),
       list(group="基本", label="Bar proportion display", path="plot.bar_proportion_display", section="plot", input="bar_proportion_display", apply=FALSE),
       list(group="Mapping", label="X", path="mapping.x", section="mapping", input="xvar", apply=FALSE),
       list(group="Mapping", label="Y", path="mapping.y", section="mapping", input="yvar", apply=FALSE),
       list(group="Mapping", label="Color", path="mapping.color", section="mapping", input="colorvar", apply=FALSE),
       list(group="Mapping", label="Facet", path="mapping.facet", section="mapping", input="facetvar", apply=FALSE),
       list(group="タイトル", label="Graph title", path="labels.title", section="axes-legend", input="title", apply=TRUE, editor=editor_text()),
-      list(group="X軸", label="X軸タイトル", path="labels.xlab", section="axes-legend", input="xlab", apply=TRUE, shared_axis="x", editor=editor_text()),
-      list(group="X軸", label="X軸のカテゴリ名を表示", path="style.appearance.x_tick_labels_show", section="axes-legend", input="x_tick_labels_show", apply=TRUE, editor=editor_boolean()),
+      list(group="X軸", label="X軸タイトル", path="labels.xlab", section="axes-legend", input="xlab", apply=TRUE, editor=editor_text()),
+      list(group="X軸", label="X軸タイトルの表示", path="style.appearance.x_title_visibility", section="axes-legend", input="x_title_visibility", apply=TRUE,
+           editor=editor_select(unname(graph_x_title_visibility_choices()), names(graph_x_title_visibility_choices()))),
+      list(group="X軸", label="X軸の目盛りラベルを表示", path="style.appearance.x_tick_labels_show", section="axes-legend", input="x_tick_labels_show", apply=TRUE, editor=editor_boolean()),
       list(group="X軸", label="X軸カテゴリ名の角度", path="style.appearance.x_tick_angle", section="axes-legend", input="x_tick_angle", suffix="°", apply=TRUE, editor=editor_number(-90, 90, 5)),
       list(group="X軸", label="カテゴリ間隔", path="style.appearance.x_category_spacing", section="appearance", input="x_category_spacing", apply=TRUE, editor=editor_number(0, NULL, 0.05)),
       list(group="X軸", label="Line X目盛間隔", path="style.appearance.line_x_spacing", section="axes-legend", input="line_x_spacing", apply=TRUE, editor=editor_number(0, NULL, 0.05)),
-      list(group="Y軸", label="Y軸タイトル", path="labels.ylab", section="axes-legend", input="ylab", apply=TRUE, shared_axis="y", editor=editor_text()),
+      list(group="Y軸", label="Y軸タイトル", path="labels.ylab", section="axes-legend", input="ylab", apply=TRUE, editor=editor_text()),
       list(group="Y軸", label="Y最小", path="labels.ymin", section="axes-legend", input="ymin", apply=TRUE, editor=editor_axis_number()),
       list(group="Y軸", label="Y最大", path="labels.ymax", section="axes-legend", input="ymax", apply=TRUE, editor=editor_axis_number()),
       list(group="Y軸", label="上端を最終目盛りに合わせる", path="labels.y_top_to_tick", section="axes-legend", input="y_top_to_tick", apply=TRUE, editor=editor_boolean()),
       list(group="Y軸", label="目盛間隔 自動", path="style.appearance.y_breaks_auto", section="axes-legend", input="y_breaks_auto", apply=TRUE, editor=editor_boolean()),
       list(group="Y軸", label="目盛間隔", path="style.appearance.y_breaks_step", section="axes-legend", input="y_breaks_step", apply=TRUE, editor=editor_number(0.000001, NULL, 0.1)),
       list(group="Y軸", label="途中省略", path="style.appearance.y_break_enabled", section="axes-legend", input="y_break_enabled", apply=TRUE, editor=editor_boolean()),
-      list(group="サイズ", label="Plot横幅", path="style.appearance.plot_width_px", section="axes-legend", input="plot_width_px_direct", suffix=" px", apply=TRUE, editor=editor_number(1, NULL, 10)),
-      list(group="サイズ", label="Plot縦幅", path="style.appearance.plot_height_px", section="axes-legend", input="plot_height_px_direct", suffix=" px", apply=TRUE, editor=editor_number(1, NULL, 10)),
+      list(group="サイズ", label="Plot横幅", path="style.appearance.plot_width_px", section="appearance", input="plot_width_px_direct", suffix=" px", apply=TRUE, editor=editor_number(1, NULL, 10)),
+      list(group="サイズ", label="Plot縦幅", path="style.appearance.plot_height_px", section="appearance", input="plot_height_px_direct", suffix=" px", apply=TRUE, editor=editor_number(1, NULL, 10)),
       list(group="凡例", label="凡例位置", path="style.appearance.legend_pos", section="legend", input="legend_pos", apply=TRUE,
            editor=editor_select(c("right","left","top","bottom","none"), c("右","左","上","下","非表示"))),
       list(group="凡例", label="色凡例を表示", path="style.appearance.legend_colour_show", section="legend", input="legend_colour_show", apply=TRUE, editor=editor_boolean()),
@@ -171,30 +173,10 @@
     as.character(raw[[1]] %||% "")
   }
 
-  graph_settings_manager_shared_summary <- function(state) {
-    if (!is.list(state)) return(list(enabled = FALSE, links = 0L))
-    b <- shared_style_normalize_binding(state$style$shared_library %||% NULL)
-    n <- sum(vapply(b$levels, length, integer(1))) +
-      sum(nzchar(unlist(b$axis, use.names = FALSE))) + length(b$legends)
-    list(enabled = isTRUE(b$enabled), links = as.integer(n))
-  }
-
-  graph_settings_manager_shared_marker <- function(state, rec, library) {
-    axis_nm <- as.character(rec$shared_axis %||% "")[1]
-    if (!nzchar(axis_nm) || !is.list(state)) return("")
-    b <- shared_style_normalize_binding(state$style$shared_library %||% NULL)
-    if (!isTRUE(b$enabled)) return("")
-    item_id <- as.character(b$axis[[axis_nm]] %||% "")[1]
-    if (!nzchar(item_id)) return("")
-    item <- library$items[[item_id]]
-    if (is.list(item)) as.character(item$display %||% item_id)[1] else item_id
-  }
-
   graph_settings_manager_payload <- reactive({
     # Explicit registry/Figure dependencies: the companion window mirrors both
     # canonical GraphState and Figure-owned editable state without owning either.
     graph_state_cache()
-    shared_style_library()
     figure_layout_state()
     figure_states_now <- figure_edit_states()
     meta <- graph_meta()
@@ -214,15 +196,11 @@
       if (is.list(st)) graph_normalize_legend_state(st) else st
     }), ids)
     rows <- graph_settings_manager_rows()
-    lib <- shared_style_normalize_library(shared_style_library())
 
     graphs <- unname(lapply(ids, function(id) {
-      ss <- graph_settings_manager_shared_summary(states[[id]])
       list(
         id = id,
         name = names_by_id[[id]] %||% id,
-        sharedEnabled = isTRUE(ss$enabled),
-        sharedLinks = as.integer(ss$links %||% 0L),
         inFigure = id %in% main_figure_ids,
         figureEditable = is.list(figure_states[[id]])
       )
@@ -258,7 +236,6 @@
           ids[[i]] %in% main_figure_ids && is.list(figure_states[[ids[[i]]]]) &&
             !identical(as.character(keys[[i]]), as.character(figure_keys[[i]]))
         })),
-        shared = unname(lapply(ids, function(id) graph_settings_manager_shared_marker(states[[id]], rec, lib))),
         allEqual = length(unique(unlist(keys, use.names = FALSE))) <= 1L
       )
     })
@@ -266,7 +243,7 @@
     list(graphs = graphs, rows = row_payload)
   })
 
-  graph_settings_manager_cell <- function(id, value, shared, rec) {
+  graph_settings_manager_cell <- function(id, value, rec) {
     td_class <- paste(
       "graph-settings-manager-cell",
       if (!isTRUE(rec$allEqual)) "graph-settings-manager-diff-cell" else ""
@@ -274,11 +251,6 @@
     tags$td(
       class = td_class,
       tags$span(class = "graph-settings-manager-value", value %||% "—"),
-      if (nzchar(as.character(shared %||% ""))) tags$span(
-        class = "label label-info graph-settings-manager-shared-badge",
-        title = paste0("Shared Library: ", shared),
-        "Shared"
-      ),
       tags$button(
         type = "button",
         class = "btn btn-default btn-xs graph-settings-manager-jump",
@@ -316,7 +288,7 @@
           if (!isTRUE(rec$allEqual)) tags$span(class="graph-settings-manager-diff-badge", "差あり")
         ),
         lapply(seq_along(ids), function(i) graph_settings_manager_cell(
-          ids[[i]], rec$values[[i]] %||% "—", rec$shared[[i]] %||% "", rec
+          ids[[i]], rec$values[[i]] %||% "—", rec
         ))
       )
     }
@@ -336,11 +308,7 @@
               tags$th(class="graph-settings-manager-setting-head", "設定"),
               lapply(graphs, function(rec) tags$th(
                 class="graph-settings-manager-graph-head",
-                div(rec$name %||% rec$id),
-                if (isTRUE(rec$sharedEnabled)) tags$span(
-                  class="label label-info graph-settings-manager-shared-head",
-                  paste0("Shared ", as.integer(rec$sharedLinks %||% 0L))
-                )
+                div(rec$name %||% rec$id)
               ))
             )
           ),

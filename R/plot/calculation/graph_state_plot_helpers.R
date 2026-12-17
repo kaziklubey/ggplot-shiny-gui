@@ -314,7 +314,3 @@ ensure_regression_styles <- function(levels_now) {
 
     if (changed) regression_styles(rs)
   }
-
-y_break_values <- function(ymin, ymax) {
-    manual_y_break_values(ymin, ymax, input$y_breaks_step, input$y_breaks_auto)
-  }

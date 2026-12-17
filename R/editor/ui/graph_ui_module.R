@@ -33,6 +33,231 @@ graph_svg_viewport_text <- function(svg) {
   svg
 }
 
+# Reorganize only the Full Graph Editor's Plot settings. Existing htmltools
+# tags are moved (never copied), before Shiny input bindings are attached.
+# Figure Controls keep their original UI topology and section order.
+graph_plot_settings_relayout <- function(panel, ns = shiny::NS(NULL)) {
+  is_tag <- function(x) inherits(x, "shiny.tag")
+  section_key <- function(x) {
+    if (is_tag(x)) {
+      key <- x$attribs[["data-ui-section"]] %||% NULL
+      if (!is.null(key) && nzchar(as.character(key)[1])) return(as.character(key)[1])
+      for (child in x$children %||% list()) {
+        result <- section_key(child)
+        if (nzchar(result)) return(result)
+      }
+    } else if (is.list(x)) {
+      for (child in x) {
+        result <- section_key(child)
+        if (nzchar(result)) return(result)
+      }
+    }
+    ""
+  }
+  mutate_section <- function(x, key, transform) {
+    if (is_tag(x)) {
+      if (identical(x$attribs[["data-ui-section"]], key)) return(transform(x))
+      x$children <- lapply(x$children %||% list(), mutate_section, key = key, transform = transform)
+    } else if (is.list(x)) {
+      x <- lapply(x, mutate_section, key = key, transform = transform)
+    }
+    x
+  }
+  get_section <- function(x, key) {
+    if (is_tag(x)) {
+      if (identical(x$attribs[["data-ui-section"]], key)) return(x)
+      for (child in x$children %||% list()) {
+        found <- get_section(child, key)
+        if (!is.null(found)) return(found)
+      }
+    } else if (is.list(x)) {
+      for (child in x) {
+        found <- get_section(child, key)
+        if (!is.null(found)) return(found)
+      }
+    }
+    NULL
+  }
+  # htmltools tags$div(...) accepts a list of children with do.call; no Shiny
+  # input is created twice (not even temporarily in the rendered tag tree).
+  make_section <- function(key, label, children) {
+    do.call(tags$details, list(
+      class = "control-section graph-plot-organized-section",
+      `data-ui-section` = key,
+      tags$summary(label),
+      do.call(tags$div, c(list(class = "section-body"), children))
+    ))
+  }
+  if (!is_tag(panel)) stop("Graph Plot sections: expected one conditionalPanel tag")
+  children <- panel$children %||% list()
+  keys <- vapply(children, section_key, character(1))
+  required <- c("mapping", "plot", "appearance", "error-bars", "individual", "axes-legend", "legend")
+  if (any(vapply(required, function(k) sum(keys == k) != 1L, logical(1)))) {
+    stop("Graph Plot sections changed: UI reorganization requires one existing owner per section")
+  }
+  original <- stats::setNames(children[match(required, keys)], required)
+  axis <- get_section(original[["axes-legend"]], "axes-legend")
+  axis_body <- axis$children[[2L]]
+  if (!is_tag(axis_body) || length(axis_body$children) != 4L) {
+    stop("Graph Plot axes markup changed; not safe to reorganize")
+  }
+  title_labels <- axis_body$children[[1L]]$children
+  axis_sizes <- axis_body$children[[2L]]$children[[2L]]$children
+  y_controls <- axis_body$children[[3L]]$children[[2L]]$children
+  facet_spacing <- axis_body$children[[4L]]
+  if (length(title_labels) != 8L || length(axis_sizes) != 6L || length(y_controls) != 2L) {
+    stop("Graph Plot axis controls changed; refusing to duplicate or drop inputs")
+  }
+  # title_labels = h5, X title controls, ylab, line-break-help, title,
+  #                show-X-labels, X-label-angle, category/Facet display names.
+  # axis_sizes = line-X-spacing, width slider, width direct,
+  #              height slider, height direct, shared size help.
+  x_section <- make_section("axis-x", "5. 横軸（X）", list(
+    title_labels[[2L]],
+    title_labels[[4L]], title_labels[[6L]], title_labels[[7L]],
+    axis_sizes[[1L]], title_labels[[8L]], facet_spacing
+  ))
+  y_section <- make_section("axis-y", "6. 縦軸（Y）", c(
+    list(title_labels[[3L]]), y_controls
+  ))
+  # Reuse the existing size group: dimensions describe the plot area, not
+  # the data axes. Keep both dimensions adjacent and closed by default.
+  plot_size <- axis_body$children[[2L]]
+  plot_size$attribs$open <- NULL
+  plot_size$children[[1L]] <- tags$summary("プロット領域のサイズ")
+  plot_size$children[[2L]]$children <- axis_sizes[2:6]
+  title_section <- make_section("title", "8. タイトル", list(
+    title_labels[[5L]]
+  ))
+  # Preserve the existing Error bar conditional wrapper; turn only its outer
+  # heading into a subsection of the same appearance section.
+  error_part <- mutate_section(original[["error-bars"]], "error-bars", function(sec) {
+    sec$attribs$class <- "control-subsection"
+    sec$children[[1L]] <- tags$summary("Error bar（線・色・幅）")
+    sec$children[[2L]]$attribs$class <- "subsection-body"
+    sec
+  })
+  # The outer individual-data section becomes two already-existing child
+  # subsections (individual points / individual connecting lines). Keep the
+  # original plot-type visibility wrapper, slot IDs and input bindings.
+  individual_part <- mutate_section(original[["individual"]], "individual", function(sec) {
+    htmltools::tagList(sec$children[[2L]]$children)
+  })
+  # The full editor groups the same existing controls by their job. Marked
+  # nodes are removed from their old parent before reuse; Figure Controls
+  # never run this pass.
+  take_part <- function(node, key) {
+    found <- list()
+    prune <- function(x) {
+      if (is_tag(x) && identical(x$attribs[["data-graph-setting-part"]], key)) {
+        found[[length(found) + 1L]] <<- x
+        return(NULL)
+      }
+      if (is_tag(x) && length(x$children)) {
+        x$children <- Filter(Negate(is.null), lapply(x$children, prune))
+      } else if (!is_tag(x) && is.list(x)) {
+        x <- Filter(Negate(is.null), lapply(x, prune))
+      }
+      x
+    }
+    rest <- prune(node)
+    if (length(found) > 1L) stop("Repeated Graph appearance group: ", key)
+    list(rest = rest, part = if (length(found)) found[[1L]] else NULL)
+  }
+  appearance <- mutate_section(original[["appearance"]], "appearance", function(sec) {
+    body <- sec$children[[2L]]
+    moved <- take_part(body, "mapping-style")
+    body <- moved$rest
+    mapping_style <- moved$part
+    if (!is.null(mapping_style)) {
+      fixed <- take_part(body, "fixed-style")
+      body <- fixed$rest
+      fixed_panel <- fixed$part
+      panels <- mapping_style$children[[2L]]
+      fixed_details <- fixed_panel$children[[1L]]
+      fixed_body <- fixed_details$children[[2L]]
+      fixed_condition <- fixed_panel$attribs[["data-display-if"]]
+      if (length(panels$children) != 3L || length(fixed_body$children) != 4L ||
+          is.null(fixed_condition)) {
+        stop("Graph color controls changed; refusing to drop or copy settings")
+      }
+      # The two color modes share the same first position. Move existing
+      # controls out of their old accordions, keeping the bindings mounted.
+      color_controls <- panels$children[[1L]]$children[[2L]]$children
+      color_group <- div(
+        class = "editor-setting-group",
+        conditionalPanel(paste0("!(", fixed_condition, ")"), ns = ns,
+          tags$h5("条件ごとの色"), color_controls),
+        conditionalPanel(fixed_condition, ns = ns,
+          tags$h5("固定色"), fixed_body$children[1:2])
+      )
+      panels$children <- panels$children[-1L]
+      panels$attribs$class <- "aesthetic-style-stack"
+      # Fixed line and shape options keep their original remembered accordion
+      # position, but are shown only when at least one of the options applies.
+      fixed_body$children <- fixed_body$children[3:4]
+      fixed_shape_conditions <- vapply(fixed_body$children, function(x) {
+        x$attribs[["data-display-if"]]
+      }, character(1))
+      fixed_details$children[[1L]] <- tags$summary("固定の線種・点の形")
+      fixed_details$children[[2L]] <- fixed_body
+      fixed_panel$children[[1L]] <- fixed_details
+      fixed_panel$attribs[["data-display-if"]] <- paste0("(", fixed_condition, ") && (",
+        paste0("(", fixed_shape_conditions, ")", collapse = " || "), ")")
+      layout <- take_part(body, "layout")
+      fill <- take_part(layout$rest, "bar-box")
+      sizes <- take_part(fill$rest, "line-point-sizes")
+      line_layout <- take_part(layout$part, "line-dodge")
+      bar_spacing <- take_part(line_layout$rest, "group-spacing")
+      box_width <- take_part(bar_spacing$rest, "box-width")
+      required_parts <- list(fill$part, sizes$part, line_layout$part, bar_spacing$part, box_width$part)
+      if (any(vapply(required_parts, is.null, logical(1)))) {
+        stop("Graph appearance groups changed; refusing to drop or copy settings")
+      }
+      body <- sizes$rest
+      bar_box <- fill$part$children[[1L]]
+      # The shared border inputs remain under one parent and one binding.
+      bar_box$children[[1L]] <- tags$summary("棒・箱の幅・間隔・枠線")
+      bar_box$attribs$open <- TRUE
+      bar_body <- bar_box$children[[2L]]
+      bar_body$children <- append(bar_body$children,
+        list(box_width$part, bar_spacing$part), after = 1L)
+      bar_box$children[[2L]] <- bar_body
+      fill$part$children[[1L]] <- bar_box
+      line_point <- sizes$part
+      line_point$children[[1L]]$children[[2L]]$children <-
+        c(line_point$children[[1L]]$children[[2L]]$children, list(line_layout$part))
+      # Reinsert the fixed-only accordion after the original font accordion;
+      # keep the persisted indices of the other appearance subsections.
+      body$children <- c(list(color_group, panels, fill$part, line_point),
+        append(body$children, list(fixed_panel), after = 1L))
+    }
+    body$children <- c(body$children,
+      list(tags$h5("個体点・個体線"), individual_part, error_part, plot_size))
+    sec$children[[1L]] <- tags$summary("4. グラフの見た目")
+    sec$children[[2L]] <- body
+    sec
+  })
+  mapping <- mutate_section(original[["mapping"]], "mapping", function(sec) {
+    sec$children[[1L]] <- tags$summary("2. データ割り当て（Mapping）")
+    sec
+  })
+  plot <- mutate_section(original[["plot"]], "plot", function(sec) {
+    sec$attribs[["data-default-open"]] <- NULL
+    sec$children[[1L]] <- tags$summary("3. グラフの構成")
+    sec
+  })
+  legend <- mutate_section(original[["legend"]], "legend", function(sec) {
+    sec$children[[1L]] <- tags$summary("7. 凡例")
+    sec
+  })
+  ordered <- list(mapping, plot, appearance, x_section, y_section, legend, title_section)
+  # Retain unrelated children, if any, in their original order.
+  rest <- children[!keys %in% required]
+  panel$children <- c(ordered, rest)
+  panel
+}
+
 graphUI <- function(id, initial_state = NULL, cached_svg = NULL, cached_label = NULL, cached_meta = NULL, profile = c("full", "figure_controls")) {
   editor_profile <- graph_editor_profile(match.arg(profile))
   controls_only <- !graph_editor_profile_has(editor_profile, "full_shell")
@@ -102,6 +327,81 @@ graphUI <- function(id, initial_state = NULL, cached_svg = NULL, cached_label = 
   plotConditionalPanel <- function(condition, ...) {
     if (isTRUE(controls_only)) return(tagList(...))
     conditionalPanel(condition = condition, ...)
+  }
+  plotSettingsPanel <- function(condition, ...) {
+    built <- plotConditionalPanel(condition, ...)
+    if (isTRUE(controls_only)) return(built)
+    graph_plot_settings_relayout(built, ns = ns)
+  }
+  appearance_part <- function(name, node) {
+    htmltools::tagAppendAttributes(node, `data-graph-setting-part` = name)
+  }
+  only_when_used <- function(condition, node) {
+    if (isTRUE(controls_only)) node else conditionalPanel(condition, node)
+  }
+  plot_bar_source_ui <- function() {
+    conditionalPanel(
+      condition = "input.plot_type == 'bar'",
+      selectInput(
+        "bar_value_source", "棒グラフの値",
+        choices = c(
+          "数値Yを使用" = "numeric_y",
+          "カテゴリを件数集計" = "count"
+        ),
+        selected = "numeric_y"
+      ),
+      conditionalPanel(
+        condition = "input.bar_value_source == 'count'",
+        p(
+          class = "help-block",
+          paste0("Y列は使わず、各行を1件として X × Color / Fill × 横並び要因 × Facet の組合せを数えます。割合にするには「", if (isTRUE(controls_only)) "表示内容" else "グラフの構成", "」で「100%積み上げ」を選びます。X × 横並び要因 × Facet ごとに件数を100%へ換算します。個体ごとの割合を計算して平均する機能ではありません。")
+        )
+      )
+    )
+  }
+  plot_aggregation_ui <- function() {
+    conditionalPanel(
+      condition = "input.plot_type != 'scatter'",
+      div(
+        class = "editor-setting-group",
+        tags$h5("集計"),
+        if (!isTRUE(controls_only)) plot_bar_source_ui(),
+        conditionalPanel(
+          condition = "input.plot_type == 'line' || (input.plot_type == 'bar' && input.bar_value_source != 'count')",
+          selectInput(
+            "summary_type", "集計方法",
+            choices = c(
+              "値（集計しない）" = "value",
+              "平均" = "mean",
+              "平均 ± SD" = "sd",
+              "平均 ± SEM" = "sem",
+              "平均 ± 95% CI" = "ci95"
+            ),
+            selected = "sem"
+          ),
+          conditionalPanel(
+            condition = "input.plot_type == 'bar' && input.bar_layout != 'side_by_side' && (input.summary_type == 'sd' || input.summary_type == 'sem' || input.summary_type == 'ci95')",
+            p(
+              class = "help-block",
+              "積み上げ表示では棒の高さに平均値を使いますが、SD / SEM / 95% CI のError bar自体は表示しません。"
+            )
+          )
+        ),
+        conditionalPanel(
+          condition = "input.plot_type == 'box' || ((input.plot_type == 'line' || (input.plot_type == 'bar' && input.bar_value_source != 'count')) && input.summary_type != 'value')",
+          radioButtons(
+            "summary_unit",
+            "集計単位",
+            choices = c(
+              "各行を1観測として集計" = "row",
+              "個体IDごとに先に平均してから集計" = "id_mean"
+            ),
+            selected = "row"
+          ),
+          uiOutput("summary_unit_status")
+        )
+      )
+    )
   }
 
   div(
@@ -352,7 +652,7 @@ graphUI <- function(id, initial_state = NULL, cached_svg = NULL, cached_label = 
           tags$details(
             class = "control-section",
             `data-ui-section` = "data",
-            tags$summary("1. Data"),
+            tags$summary("1. データ・フィルター・集計"),
             div(class = "section-body",
 
               p("Excel等から、1行目を列名にしたタブ区切りデータを貼り付けてください。"),
@@ -396,12 +696,14 @@ graphUI <- function(id, initial_state = NULL, cached_svg = NULL, cached_label = 
               ),
               tags$hr(),
               h4("プロット用データフィルター"),
-              uiOutput("plot_filter_ui")
+              uiOutput("plot_filter_ui"),
+              tags$hr(),
+              plot_aggregation_ui()
             )
           )
           ),
 
-          plotConditionalPanel(
+          plotSettingsPanel(
             condition = "input.graph_main_tab == 'Plot'",
 
           tags$details(
@@ -422,36 +724,25 @@ graphUI <- function(id, initial_state = NULL, cached_svg = NULL, cached_label = 
                 ),
                 selectInput("xvar", "X軸", choices = character(0)),
                 conditionalPanel(
+                  condition = "input.plot_type == 'scatter' && (input.xvar == null || input.xvar == '')",
+                  p(class = "help-block", "散布図のX軸にはY軸と別の数値列を選びます。候補がないときは、Dataの列を数値に直すか、列を追加してください。")
+                ),
+                conditionalPanel(
                   condition = "input.plot_type != 'bar' || input.bar_value_source != 'count'",
                   selectInput("yvar", "Y軸", choices = character(0))
                 ),
-                conditionalPanel(
-                  condition = "input.plot_type == 'bar'",
-                  selectInput(
-                    "bar_value_source", "棒グラフの値",
-                    choices = c(
-                      "数値Yを使用" = "numeric_y",
-                      "カテゴリを件数集計" = "count"
-                    ),
-                    selected = "numeric_y"
-                  ),
-                  conditionalPanel(
-                    condition = "input.bar_value_source == 'count'",
-                    p(
-                      class = "help-block",
-                      "Y列は使わず、各行を1件として X × Color / Fill × 横並び要因 × Facet の組合せを数えます。100%積み上げでは X × 横並び要因 × Facet ごとにColorカテゴリの件数を100%へ正規化します。個体ごとの割合を計算して平均する機能ではありません。"
-                    )
-                  )
-                )
+                if (isTRUE(controls_only)) plot_bar_source_ui()
               ),
 
               div(
                 class = "editor-setting-group",
                 tags$h5("見分け方（Aesthetic Mapping）"),
-                p(
-                  class = "help-block",
-                  "色・線種・点の形に、どの列を割り当てるかを指定します。見た目そのものは『4. 見た目』で調整します。"
-                ),
+                p(class = "help-block",
+                  if (isTRUE(controls_only)) {
+                    "色・線種・点の形に、どの列を割り当てるかを指定します。見た目そのものは『グラフの見た目』で調整します。"
+                  } else {
+                    "ここでは列を指定します。条件ごとの色・線種・点の形は「グラフの見た目」で調整します。"
+                  }),
                 div(
                   class = "mapping-aesthetic-stack",
                   div(
@@ -628,44 +919,7 @@ graphUI <- function(id, initial_state = NULL, cached_svg = NULL, cached_label = 
                 )
               ),
 
-              div(
-                class = "editor-setting-group",
-                tags$h5("集計"),
-                conditionalPanel(
-                  condition = "input.plot_type == 'line' || (input.plot_type == 'bar' && input.bar_value_source != 'count')",
-                  selectInput(
-                    "summary_type", "集計方法",
-                    choices = c(
-                      "値（集計しない）" = "value",
-                      "平均" = "mean",
-                      "平均 ± SD" = "sd",
-                      "平均 ± SEM" = "sem",
-                      "平均 ± 95% CI" = "ci95"
-                    ),
-                    selected = "sem"
-                  ),
-                  conditionalPanel(
-                    condition = "input.plot_type == 'bar' && input.bar_layout != 'side_by_side' && (input.summary_type == 'sd' || input.summary_type == 'sem' || input.summary_type == 'ci95')",
-                    p(
-                      class = "help-block",
-                      "積み上げ表示では棒の高さに平均値を使いますが、SD / SEM / 95% CI のError bar自体は表示しません。"
-                    )
-                  )
-                ),
-                conditionalPanel(
-                  condition = "input.plot_type == 'box' || ((input.plot_type == 'line' || (input.plot_type == 'bar' && input.bar_value_source != 'count')) && input.summary_type != 'value')",
-                  radioButtons(
-                    "summary_unit",
-                    "集計単位",
-                    choices = c(
-                      "各行を1観測として集計" = "row",
-                      "個体IDごとに先に平均してから集計" = "id_mean"
-                    ),
-                    selected = "row"
-                  ),
-                  uiOutput("summary_unit_status")
-                )
-              ),
+              if (isTRUE(controls_only)) plot_aggregation_ui(),
 
               div(
                 class = "editor-setting-group",
@@ -860,6 +1114,7 @@ graphUI <- function(id, initial_state = NULL, cached_svg = NULL, cached_label = 
               tags$details(
                 class = "control-subsection",
                 open = TRUE,
+                `data-graph-setting-part` = "mapping-style",
                 tags$summary("Mappingの見た目"),
                 div(
                   class = "subsection-body aesthetic-style-stack",
@@ -891,6 +1146,7 @@ graphUI <- function(id, initial_state = NULL, cached_svg = NULL, cached_label = 
                       )
                     )
                   ),
+                  only_when_used("input.plot_type == 'line' || (input.plot_type == 'scatter' && input.scatter_connect_mode != 'none')",
                   tags$details(
                     class = "aesthetic-style-panel",
                     tags$summary(
@@ -902,7 +1158,8 @@ graphUI <- function(id, initial_state = NULL, cached_svg = NULL, cached_label = 
                       p(class="help-block", "Mapping『線種』へ割り当てた各水準について、実線・破線などを設定します。"),
                       graph_slot_pool_ui(ns, "linetype_style", "linetype", "Linetypeは固定です。")
                     )
-                  ),
+                  )),
+                  only_when_used("input.plot_type == 'line' || input.plot_type == 'scatter' || ((input.plot_type == 'box' || (input.plot_type == 'bar' && input.bar_value_source != 'count' && input.bar_layout == 'side_by_side')) && input.show_raw == true && input.raw_shape_mode == 'group')",
                   tags$details(
                     class = "aesthetic-style-panel",
                     tags$summary(
@@ -914,79 +1171,67 @@ graphUI <- function(id, initial_state = NULL, cached_svg = NULL, cached_label = 
                       p(class="help-block", "Mapping『点の形』へ割り当てた各水準について、丸・三角などを設定します。"),
                       graph_slot_pool_ui(ns, "shape_style", "shape", "Shapeは固定です。")
                     )
-                  )
+                  ))
                 )
               ),
 
-              tags$details(
-                class = "control-subsection",
-                tags$summary("固定スタイル（Mappingしない場合）"),
-                div(
-                  class = "subsection-body",
-                  p(
-                    class = "help-block",
-                    "ColorをMappingしない場合の、代表線・代表点・単色バー/箱の色として使用します。"
-                  ),
-                  project_colourInput(
-                    "mean_color_mode", "色",
-                    value = "#000000",
-                    showColour = "both"
-                  ),
-                  conditionalPanel(
-                    condition = "input.plot_type == 'bar' || input.plot_type == 'box'",
-                    checkboxInput(
-                      "bar_fill_none_fixed",
-                      "Bar / Box：塗りなし",
-                      FALSE
-                    )
-                  ),
-                  conditionalPanel(
-                    condition = "input.plot_type == 'line'",
-                    selectInput(
-                      "mean_linetype", "線タイプ",
-                      choices = c(
-                        "実線" = "solid",
-                        "破線" = "dashed",
-                        "点線" = "dotted",
-                        "一点鎖線" = "dotdash",
-                        "長い破線" = "longdash"
-                      ),
-                      selected = "solid"
-                    ),
-                    numericInput(
-                      "line_width", "平均線幅",
-                      value = 0.9, min = 0, step = 0.1
-                    ),
-                  ),
-                  conditionalPanel(
-                    condition = "input.plot_type == 'line' || input.plot_type == 'scatter'",
-                    selectInput(
-                      "mean_shape", "マーカー形状",
-                      choices = c(
-                        "● 丸" = 16,
-                        "○ 白丸" = 1,
-                        "■ 四角" = 15,
-                        "▲ 三角" = 17,
-                        "◆ ひし形" = 18,
-                        "+ プラス" = 3,
-                        "× クロス" = 4
-                      ),
-                      selected = 16
-                    ),
-                    numericInput(
-                      "point_size", "平均マーカーサイズ",
-                      value = 2.8, min = 0, step = 0.1
+              appearance_part("fixed-style", conditionalPanel(
+                condition = "input.colorvar == null || input.colorvar == '' || input.colorvar == '__fixed__'",
+                tags$details(
+                  class = "control-subsection",
+                  tags$summary("固定スタイル（色 / 塗りの割り当てなし）"),
+                  div(
+                    class = "subsection-body",
+                    project_colourInput("mean_color_mode", "単色", value = "#000000", showColour = "both"),
+                    conditionalPanel(
+                      condition = "input.plot_type == 'bar' || input.plot_type == 'box'",
+                      checkboxInput("bar_fill_none_fixed", "棒・箱の塗りなし", FALSE)
                     ),
                     conditionalPanel(
-                      condition = "input.plot_type == 'scatter'",
-                      sliderInput(
-                        "scatter_point_alpha", "点の透明度",
-                        min = 0, max = 1, value = 0.90, step = 0.05
+                      condition = "input.plot_type == 'line' && (input.linetypevar == null || input.linetypevar == '' || input.linetypevar == '__color__')",
+                      selectInput(
+                        "mean_linetype", "平均線の線種",
+                        choices = c("実線" = "solid", "破線" = "dashed", "点線" = "dotted",
+                                    "一点鎖線" = "dotdash", "長い破線" = "longdash"),
+                        selected = "solid"
+                      )
+                    ),
+                    conditionalPanel(
+                      condition = "(input.plot_type == 'line' || input.plot_type == 'scatter') && (input.shapevar == null || input.shapevar == '' || input.shapevar == '__color__')",
+                      selectInput(
+                        "mean_shape", "点の形（平均点・散布図）",
+                        choices = c("● 丸" = 16, "○ 白丸" = 1, "■ 四角" = 15, "▲ 三角" = 17,
+                                    "◆ ひし形" = 18, "+ プラス" = 3, "× クロス" = 4),
+                        selected = 16
                       )
                     )
                   )
                 )
-              ),
+              )),
+
+              appearance_part("line-point-sizes", conditionalPanel(
+                condition = "input.plot_type == 'line' || input.plot_type == 'scatter'",
+                tags$details(
+                  class = "control-subsection",
+                  open = TRUE,
+                  tags$summary("線・点のサイズと間隔"),
+                  div(
+                    class = "subsection-body",
+                    conditionalPanel(
+                      condition = "input.plot_type == 'line'",
+                      numericInput("line_width", "平均線幅", value = 0.9, min = 0, step = 0.1)
+                    ),
+                    numericInput(
+                      "point_size", if (isTRUE(controls_only)) "平均マーカーサイズ" else "点の大きさ（平均点・散布図）",
+                      value = 2.8, min = 0, step = 0.1
+                    ),
+                    conditionalPanel(
+                      condition = "input.plot_type == 'scatter'",
+                      sliderInput("scatter_point_alpha", "点の透明度", min = 0, max = 1, value = 0.90, step = 0.05)
+                    )
+                  )
+                )
+              )),
 
               conditionalPanel(
                 condition = "input.plot_type == 'scatter'",
@@ -1020,7 +1265,7 @@ graphUI <- function(id, initial_state = NULL, cached_svg = NULL, cached_label = 
                 )
               ),
 
-              conditionalPanel(
+              appearance_part("layout", conditionalPanel(
                 condition = "input.plot_type == 'line' || input.plot_type == 'bar' || input.plot_type == 'box'",
                 tags$details(
                   class = "control-subsection",
@@ -1028,26 +1273,23 @@ graphUI <- function(id, initial_state = NULL, cached_svg = NULL, cached_label = 
                   tags$summary("配置 / 横ずらし"),
                   div(
                     class = "subsection-body",
-                    conditionalPanel(
+                    appearance_part("line-dodge", conditionalPanel(
                       condition = "input.plot_type == 'line'",
                       p(class = "help-block", "横ずらし要因は Mapping の同名項目で指定します。"),
                       numericInput(
                         "line_group_dodge", "横ずらし幅",
                         value = 0.10, min = 0, step = 0.01
-                      ),
-                    ),
-                    conditionalPanel(
-                      condition = "input.plot_type == 'bar' || input.plot_type == 'box'",
-                      p(
-                        class = "help-block",
-                        "横並びに使う条件はMappingの「追加の横並び要因」で指定します。ここでは配置間隔だけを調整します。"
-                      ),
-                      numericInput(
-                        "group_spacing", "横並び条件の中心間隔",
-                        value = 1.00, min = 0, step = 0.05
                       )
-                    ),
-                    conditionalPanel(
+                    )),
+                    appearance_part("group-spacing", conditionalPanel(
+                      condition = "input.plot_type == 'bar' || input.plot_type == 'box'",
+                      numericInput(
+                        "group_spacing", if (isTRUE(controls_only)) "横並び条件の中心間隔" else "同じX内での横並び間隔",
+                        value = 1.00, min = 0, step = 0.05
+                      ),
+                      p(class = "help-block", "横並びに使う条件は Mapping の「横ずらし / 横並び要因」で指定します。")
+                    )),
+                    appearance_part("box-width", conditionalPanel(
                       condition = "input.plot_type == 'box'",
                       numericInput(
                         "box_width_scale", "箱の太さ",
@@ -1055,14 +1297,14 @@ graphUI <- function(id, initial_state = NULL, cached_svg = NULL, cached_label = 
                       ),
                       p(
                         class = "help-block",
-                        "横並び条件の中心間隔とは独立して、箱そのものの太さだけを調整します。1を超える値では意図的に重ねることもできます。"
+                        "横並び間隔とは別に箱の幅を調整します。1を超えると箱を重ねられます。"
                       )
-                    )
+                    ))
                   )
                 )
-              ),
+              )),
 
-              conditionalPanel(
+              appearance_part("bar-box", conditionalPanel(
                 condition = "input.plot_type == 'bar' || input.plot_type == 'box'",
               tags$details(
                 class = "control-subsection",
@@ -1146,7 +1388,7 @@ graphUI <- function(id, initial_state = NULL, cached_svg = NULL, cached_label = 
 
                 )
               )
-            )              )
+            )))
 
           ),
 
@@ -1412,17 +1654,21 @@ graphUI <- function(id, initial_state = NULL, cached_svg = NULL, cached_label = 
               div(
                 class = "editor-setting-group",
                 tags$h5("タイトル / 表示名"),
-                textAreaInput("xlab", "X軸タイトル", "", rows = 2, resize = "vertical"),
+                div(
+                  class = "x-axis-title-controls",
+                  selectInput("x_title_visibility", "X軸タイトルの表示",
+                    choices = graph_x_title_visibility_choices(), selected = "auto",
+                    selectize = FALSE),
+                  textAreaInput("xlab", "X軸タイトル", "", rows = 2, resize = "vertical"),
+                  p(class = "help-block", "種類に合わせる：棒・箱ひげは非表示、折れ線・散布図は表示。表示時にタイトル欄が空なら列名を表示します。")
+                ),
                 textAreaInput("ylab", "Y軸タイトル", "", rows = 2, resize = "vertical"),
                 p(class = "help-block", "Enterで改行できます。文字として入力した \\n も改行として扱います。"),
                 textInput("title", "グラフタイトル", ""),
-                conditionalPanel(
-                  condition = "input.plot_type != 'scatter'",
-                  checkboxInput(
-                    "x_tick_labels_show",
-                    "X軸のカテゴリ名（各グループ名）を表示",
-                    TRUE
-                  )
+                checkboxInput(
+                  "x_tick_labels_show",
+                  "X軸の目盛りラベル（群名・数値）を表示",
+                  TRUE
                 ),
                 conditionalPanel(
                   condition = "input.plot_type != 'scatter' && input.x_tick_labels_show",
@@ -1509,7 +1755,7 @@ graphUI <- function(id, initial_state = NULL, cached_svg = NULL, cached_label = 
                   ),
                   checkboxInput(
                     "y_top_to_tick",
-                    "Y軸上端を最終目盛りに合わせる",
+                    "Y軸上端を次の目盛りまで広げる",
                     TRUE
                   ),
                   conditionalPanel(
@@ -1555,14 +1801,15 @@ graphUI <- function(id, initial_state = NULL, cached_svg = NULL, cached_label = 
                       value = 0.08, min = 0.001, step = 0.01
                     ),
                     checkboxInput(
-                      "y_break_symbol",
-                      "省略位置を記号で示す",
+                      "y_break_note",
+                      "図の下に省略範囲（Y-axis omitted）を表示",
                       TRUE
                     ),
                     p(
                       class = "help-block",
-                      "例：2〜10を省略すると、2付近から10付近へ軸がジャンプします。≈ は値域を省略したことを示す目印です。データそのものは削除しません。"
-                    )
+                      "自動目盛りは省略の前後で同じ間隔を使います。省略範囲にある値は図に表示されませんが、元データや集計結果には残ります。範囲は実際のY軸上下限の内側に指定してください。"
+                    ),
+                    if (!isTRUE(controls_only)) uiOutput("y_break_status")
                   )
                   ),
                   conditionalPanel(
@@ -1625,10 +1872,11 @@ graphUI <- function(id, initial_state = NULL, cached_svg = NULL, cached_label = 
                 ),
                 checkboxInput(
                   "legend_merge_linetype_shape",
-                  "同じ変数の線種 + 点の形を1つにまとめる",
+                  "線種も点の形と同じ凡例にまとめる",
                   TRUE
                 ),
-                selectInput("legend_merge_mode", "同じ変数の凡例", choices = c("自動で統合" = "auto", "別々に表示" = "separate"), selected = "auto"),
+                selectInput("legend_merge_mode", "色・線種・点形状の凡例", choices = c("自動で統合" = "auto", "別々に表示" = "separate"), selected = "auto"),
+                p(class = "help-block", "自動では、棒・箱・折れ線の色と点の形を、グラフに実際にある組み合わせでまとめます。別表示では、色と形が別の凡例になり、色の割り当てがある場合は形をグレーで表示します。"),
                 # Hidden compatibility input: preserves the old Color+Shape
                 # merge/split preference when loading pre- projects.
                 tags$div(
