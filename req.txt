@@ -10,7 +10,8 @@ base64enc
 colourpicker
 jsonlite
 ggbeeswarm
-ggbreak
+patchwork
+gtable
 zip
 ggh4x
 rsvg

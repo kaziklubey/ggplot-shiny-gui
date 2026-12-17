@@ -87,12 +87,8 @@ shinyServer(function(input, output, session) {
     as.integer(graph_state_revision[[as.character(id %||% "")[1]]] %||% 0L)
   }
 
-  # one semantic Shared Label / Style Library per Project. Graph
-  # bindings live inside each canonical GraphState. Figure remains a frozen
-  # owner and receives Library values only through explicit Common Settings.
+  # The Project palette persists only explicitly imported colors.
   project_palette_imported <- reactiveVal(character(0))
-  shared_style_library <- reactiveVal(shared_style_default_library())
-  shared_style_graph_replay_pending <- reactiveVal(NULL)
 
   graph_meta <- reactiveVal(data.frame(
     id = "g001", name = "Graph 1", stringsAsFactors = FALSE
@@ -274,7 +270,7 @@ shinyServer(function(input, output, session) {
 
   project_uuid <- reactiveVal(new_project_uuid())
   project_uuid_save_override <- reactiveVal(NULL)
-  project_remember_pref <- reactiveVal(FALSE)
+  project_remember_pref <- reactiveVal(PROJECT_REMEMBER_SAVE_DESTINATION_DEFAULT)
   project_name_save_override <- reactiveVal(NULL)
 
   # Export and Figure source generation are canonical GraphState -> value
@@ -325,6 +321,8 @@ shinyServer(function(input, output, session) {
   # Row layout remains the stable default; free layout uses the
   # same cell identities and persists independent free-canvas geometry.
   figure_requested_layout_mode <- reactiveVal("row")
+  figure_requested_column_scope <- reactiveVal("shared")
+  figure_requested_row_align <- reactiveVal("left")
   # auto-fit recomputation policy. live follows every geometry
   # change; manual recomputes only on Refit; lock freezes the last geometry.
   figure_requested_autofit_policy <- reactiveVal("live")
@@ -343,6 +341,7 @@ shinyServer(function(input, output, session) {
   # Keep restored Figure dimensions authoritative until those inputs catch up,
   # otherwise old-Project input values can overwrite the newly restored state.
   figure_control_restore_seed <- reactiveVal(NULL)
+  figure_annotation_import_revision <- reactiveVal(0L)
   figure_loaded_plots <- reactiveVal(list())
   figure_loaded_exports <- reactiveVal(list())
   # Generic in-session Figure assets. Internal Graphs are the only implemented
@@ -742,6 +741,7 @@ shinyServer(function(input, output, session) {
   # of truth. Dynamic inputs only edit this state; they no longer determine
   # Row/Panel counts themselves. This avoids renderUI <-> input feedback loops.
   figure_layout_state <- reactiveVal(figure_default_layout_state())
+  figure_annotations <- reactiveVal(list())
   figure_selected_row <- reactiveVal(1L)
   figure_selected_graph <- reactiveVal("")
   figure_selected_panel_key <- reactiveVal("")
@@ -1222,7 +1222,6 @@ shinyServer(function(input, output, session) {
 
   # central semantic style Library. Kept outside graphServer so Graphs
   # never synchronize directly with each other.
-  sys.source(file.path(getwd(), "R/server/style/server_shared_style_runtime.R"), envir = environment())
   sys.source(file.path(getwd(), "R/server/style/server_project_palette_runtime.R"), envir = environment())
   # cross-Graph/Figure settings browser plus focused canonical
   # Graph batch helpers. Figure writes are sourced later after Figure services.
@@ -1574,6 +1573,7 @@ shinyServer(function(input, output, session) {
   sys.source(file.path(getwd(), "R/server/figure/server_figure_source_snapshot_runtime.R"), envir = environment())
 
   sys.source(file.path(getwd(), "R/server/figure/server_figure_workspace_runtime.R"), envir = environment())
+  sys.source(file.path(getwd(), "R/server/figure/server_figure_annotations_runtime.R"), envir = environment())
 
   # typed external Settings Manager edits and explicit direct-state
   # Figure refresh. Sourced after Figure snapshot/workspace services exist.
