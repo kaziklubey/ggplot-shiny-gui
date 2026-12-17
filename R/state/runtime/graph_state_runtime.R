@@ -52,9 +52,8 @@
         mode = "follow_plot",
         reference_res = 120
       ),
-      # Manual Y range has one GraphState owner under labels. style_settings()
-      # intentionally retains axes for generic Style copy/paste, but the live
-      # GraphState must not persist that mirror as a second canonical path.
+      # Manual Y range has one GraphState owner under labels; do not persist
+      # the style$axes mirror.
       style = graph_style_for_graph_state(style_settings())
     )
     # browser-patch PoC: once a path is browser-owned, canonical accepted
@@ -102,6 +101,7 @@
       }
       live$statistics_recipes <- stats_recipes_for_project()
       live$statistics_selected_id <- stats_selected_id_for_project()
+      live$annotations <- graph_annotations_normalize(canonical_data$annotations)
       live$ui_snapshot <- graph_capture_editor_ui_snapshot()
       # Browser-owned Full-Editor controls include Data/reshape fields. Apply the
       # accepted canonical overlay after those profile-owned sections are added;

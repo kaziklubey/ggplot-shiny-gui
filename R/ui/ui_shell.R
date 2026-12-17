@@ -8,6 +8,7 @@ tags$head(
       tags$script(src = paste0("startup_lifecycle.js?v=", utils::URLencode(APP_ASSET_VERSION, reserved = TRUE))),
       tags$script(src = paste0("project_display_lifecycle.js?v=", utils::URLencode(APP_ASSET_VERSION, reserved = TRUE))),
       tags$script(src = paste0("app_client.js?v=", utils::URLencode(APP_ASSET_VERSION, reserved = TRUE))),
+      tags$script(src = paste0("figure_annotation.js?v=", utils::URLencode(APP_ASSET_VERSION, reserved = TRUE))),
       tags$script(src = paste0("data_document.js?v=", utils::URLencode(APP_ASSET_VERSION, reserved = TRUE))),
       tags$script(src = paste0("graph_settings_popout.js?v=", utils::URLencode(APP_ASSET_VERSION, reserved = TRUE)))
     )
@@ -74,7 +75,7 @@ project_manager_ui <- function() {
 
     # Project
     div(
-      class = "top-row",
+      class = "top-row project-toolbar",
       tags$span(class = "top-label", "Project"),
       div(
         class = "project-name-compact",
@@ -93,30 +94,15 @@ project_manager_ui <- function() {
           )
         ),
         actionButton(
-          "save_project_as_all",
-          "名前を付けて保存",
-          title = "保存先を選んで .ggplotpack Projectを作成します。保存先を記憶するがONなら、その保存先も同時に記憶します。"
-        ),
-        actionButton(
           "overwrite_project_all",
           "上書き保存",
           class = "btn-primary",
           title = "保存先が未設定・無効な場合は保存先を選び直します。"
         ),
-        actionButton("project_palette_manage", "Projectの色", class = "btn-default", title = "Projectの色を確認・読み込み・書き出し"),
         actionButton(
-          "close_project_all",
-          "閉じる",
-          class = "btn-default",
-          title = "現在のProjectを閉じて、新しいGraph 1の編集状態へ戻ります。未保存の変更は失われます。"
-        ),
-        div(
-          class = "remember-save-destination",
-          checkboxInput(
-            "remember_project_save_destination",
-            "保存先を記憶する",
-            value = FALSE
-          )
+          "save_project_as_all",
+          "名前を付けて保存",
+          title = "保存先を選んで .ggplotpack Projectを作成します。保存先を記憶するがONなら、その保存先も同時に記憶します。"
         ),
         div(
           style = "display:none;",
@@ -125,39 +111,53 @@ project_manager_ui <- function() {
         )
       ),
       div(
-        class = "project-window-launch",
-        tags$button(
-          id = "open_project_window_all",
-          type = "button",
-          class = "btn btn-default action-button",
-          title = "現在のProjectを残したまま、別のProjectを操作できる新しいウィンドウを開きます。",
-          "Projectウィンドウを追加 ↗"
+        class = "project-palette-action",
+        actionButton("project_palette_manage", "Projectの色", class = "btn-default",
+                     title = "Projectの色を確認・読み込み・書き出し")
+      ),
+      div(
+        class = "btn-group project-menu",
+        tags$button(type = "button", class = "btn btn-default dropdown-toggle",
+                    `data-toggle` = "dropdown", `aria-haspopup` = "true",
+                    `aria-expanded` = "false", `aria-label` = "その他のProject操作",
+                    "⋯ ", tags$span(class = "caret")),
+        tags$ul(class = "dropdown-menu dropdown-menu-right",
+          tags$li(tags$a(id = "open_project_window_all", href = "#",
+                         title = "現在のProjectを残したまま独立したウィンドウを開きます。",
+                         "別ウィンドウを開く ↗")),
+          tags$li(role = "separator", class = "divider"),
+          tags$li(actionLink("close_project_all", "閉じる",
+                             title = "現在のProjectを閉じます。未保存の変更は失われます。"))
         )
       ),
       div(
         class = "project-save-note",
-        tags$small(
-          "※ 「保存先を記憶する」をONにすると、対応ブラウザではこのProjectの上書き保存先をProject ID単位で記憶します。Project名を変更しても保存先は維持されます。ファイルを移動・削除した場合や権限が失われた場合は、次回の上書き保存時に保存先を再選択します。"
-        ),
-        tags$br(),
-        tags$small(
-          id = "project-save-destination-status",
-          class = "text-muted",
-          ""
+        tags$small(id = "project-save-destination-status", class = "text-muted", ""),
+        tags$details(class = "project-save-options",
+          tags$summary("保存先の設定"),
+          div(class = "remember-save-destination",
+              checkboxInput("remember_project_save_destination", "保存先を記憶する",
+                            value = PROJECT_REMEMBER_SAVE_DESTINATION_DEFAULT)),
+          tags$p(class = "help-block",
+            "対応ブラウザではProjectごとに上書き保存先を記憶します。Project名を変えても保存先は維持されます。ファイルを移動・削除した場合や権限が失われた場合は、次回の保存先を選び直します。")
         )
       )
     ),
 
     # Graph
     div(
-      class = "top-row",
+      class = "top-row graph-toolbar",
       tags$span(class = "top-label", "Graph"),
       div(
-        class = "graph-tabs-wrap",
-        uiOutput("graph_tab_bar")
+        class = "graph-create-actions",
+        actionButton("graph_add", "新規作成", class = "btn-default btn-sm", title = "新規Graph"),
+        actionButton("graph_import_open", "別Projectから取り込む", class = "btn-default btn-sm")
       ),
-      actionButton("graph_add", "＋", class = "btn-default btn-sm", title = "新規Graph"),
-      actionButton("graph_import_open", "別Projectから取込…", class = "btn-default btn-sm"),
+      tags$button(id = "graph_duplicate_current", type = "button",
+                  class = "btn btn-default btn-sm graph-duplicate-current",
+                  title = "選択中のGraphを複製",
+                  onclick = "return window.ggplotGuiGraphAction ? window.ggplotGuiGraphAction('graph_duplicate') : false;",
+                  "複製"),
       div(
         class = "btn-group graph-menu",
         tags$button(
@@ -166,18 +166,12 @@ project_manager_ui <- function() {
           `data-toggle` = "dropdown",
           `aria-haspopup` = "true",
           `aria-expanded` = "false",
+          `aria-label` = "選択中のGraphのその他の操作",
           "⋯ ",
           tags$span(class = "caret")
         ),
         tags$ul(
           class = "dropdown-menu dropdown-menu-right",
-          tags$li(
-            tags$a(
-              href = "#",
-              onclick = "return window.ggplotGuiGraphAction ? window.ggplotGuiGraphAction('graph_duplicate') : false;",
-              "複製"
-            )
-          ),
           tags$li(
             tags$a(
               href = "#",
@@ -194,6 +188,10 @@ project_manager_ui <- function() {
             )
           )
         )
+      ),
+      div(
+        class = "graph-tabs-wrap",
+        uiOutput("graph_tab_bar")
       )
     ),
 

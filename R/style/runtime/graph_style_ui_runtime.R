@@ -36,10 +36,7 @@
     pal <- default_palette(length(lev), preset)
     for (i in seq_along(lev)) br[[lev[i]]] <- pal[i]
     tree[[v]] <- br
-    if (!identical(before, tree)) {
-      color_styles(tree)
-      shared_style_mark_user_edit("palette")
-    }
+    if (!identical(before, tree)) color_styles(tree)
     style_restore_epoch(isolate(style_restore_epoch()) + 1L)
     diag("PALETTE-APPLY", paste0(
       "preset=", preset,
@@ -354,7 +351,6 @@
         tree <- isolate(color_styles()); br <- tree[[v]] %||% list()
         if (!identical(as.character(br[[key]] %||% "")[1], z)) {
           br[[key]] <- z; tree[[v]] <- br; color_styles(tree)
-          shared_style_mark_user_edit("color-style")
         }
       } else if (identical(field, "fillNone") && graph_plot_uses_fill(json_chr((canonical$plot %||% list())$type, "line"))) {
         tree <- isolate(fill_none_styles())
@@ -372,7 +368,6 @@
       tree <- isolate(linetype_styles()); br <- tree[[v]] %||% list()
       if (!identical(as.character(br[[key]] %||% "")[1], z)) {
         br[[key]] <- z; tree[[v]] <- br; linetype_styles(tree)
-        shared_style_mark_user_edit("linetype-style")
       }
       return()
     }
@@ -384,7 +379,6 @@
       tree <- isolate(shape_styles()); br <- tree[[v]] %||% list()
       if (!isTRUE(all.equal(as.numeric(br[[key]] %||% NA_real_), z))) {
         br[[key]] <- z; tree[[v]] <- br; shape_styles(tree)
-        shared_style_mark_user_edit("shape-style")
       }
       return()
     }

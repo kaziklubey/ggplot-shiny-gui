@@ -140,7 +140,7 @@ graph_state_with_ui_snapshot <- function(state, snapshot = NULL) {
 
   graph_browser_input_paths <- function(state = NULL) {
     paths <- c(
-      editor_panels = "ui_snapshot.panels",
+      editor_panels = "ui_snapshot.panels", graph_annotations = "annotations",
       reshape_wide = "reshape.enabled", reshape_row_id = "reshape.row_id",
       reshape_columns = "reshape.columns", reshape_x_name = "reshape.x_name",
       reshape_y_name = "reshape.y_name",

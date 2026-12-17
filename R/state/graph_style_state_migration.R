@@ -40,10 +40,9 @@ graph_import_group_styles <- function(state) {
 
 
 # Canonical GraphState owns manual Y-axis range under state$labels only.
-# style$axes is a generic Style import/copy representation and must never become
-# a second GraphState owner. Promote truly missing legacy labels once at the
-# import boundary, then strip the mirror. Runtime Style copy/paste may still
-# carry style$axes into apply_style_config(); live GraphState capture does not.
+# style$axes is a legacy representation, not a second GraphState owner.
+# Promote truly missing legacy labels once at the import boundary, then strip
+# the mirror.
 graph_state_canonicalize_axis_owner <- function(state) {
   if (!is.list(state)) return(state)
   labels <- state$labels %||% list()
@@ -140,6 +139,9 @@ graph_style_migrate_v6 <- function(style) {
   st <- style %||% list()
   if (!is.list(st)) st <- list()
 
+  # Ignore retired cross-Graph metadata; keep concrete saved appearance.
+  st$shared_library <- NULL
+
   ap <- st$appearance %||% list()
   if (!is.list(ap)) ap <- list()
 
@@ -150,6 +152,12 @@ graph_style_migrate_v6 <- function(style) {
   ap$summary_unit <- NULL
 
   ap$base_size <- graph_style_canonical_base_size(ap$base_size, 13)
+  ap$x_title_visibility <- graph_x_title_visibility_normalize(ap$x_title_visibility)
+  # Before the caption had its own control, the old mark checkbox also
+  # controlled the caption. Migrate this preference once, then discard it.
+  ap$y_break_note <- isTRUE(graph_state_scalar(ap$y_break_note,
+    graph_state_scalar(ap$y_break_symbol, TRUE)))
+  ap$y_break_symbol <- NULL
 
   x_tick_angle <- suppressWarnings(as.numeric(graph_state_scalar(ap$x_tick_angle, 0)))
   if (!length(x_tick_angle) || !is.finite(x_tick_angle[[1]])) x_tick_angle <- 0

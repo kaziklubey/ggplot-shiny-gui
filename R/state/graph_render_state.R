@@ -134,7 +134,7 @@ graph_render_state_apply_semantics <- function(state) {
 graph_render_state <- function(state) {
   if (is.null(state) || !is.list(state)) return(state)
   out <- graph_render_state_apply_semantics(state)
-  for (nm in c("version", "schema_version", "app", "project_name", "export", "statistics_recipes", "statistics_selected_id", "ui_snapshot", "data_document")) {
+  for (nm in c("version", "schema_version", "app", "project_name", "export", "statistics_recipes", "statistics_selected_id", "ui_snapshot", "data_document", "annotations")) {
     out[[nm]] <- NULL
   }
 
@@ -152,6 +152,11 @@ graph_render_state <- function(state) {
     if (!is.list(ap)) ap <- list()
     # Summary method/unit are already represented by out$plot. Ignore any
     # legacy Style mirrors so they cannot create false render revisions.
+    # Compare effective visibility, not automatic/explicit selection.
+    # A hidden title's text cannot affect the rendered plot.
+    title_visible <- graph_x_title_visible(plot_type0, ap$x_title_visibility)
+    ap$x_title_visibility <- if (title_visible) "show" else "hide"
+    if (!title_visible && is.list(out$labels)) out$labels$xlab <- NULL
     ap$summary_type <- NULL
     ap$summary_unit <- NULL
     # Palette dropdowns select a future editor operation. The current plot is
@@ -210,13 +215,12 @@ graph_render_state <- function(state) {
     if (bar_percent0) {
       for (nm in c(
         "bar_zero_touch", "y_break_enabled", "y_breaks_auto", "y_breaks_step",
-        "y_break_from", "y_break_to", "y_break_space", "y_break_symbol"
+        "y_break_from", "y_break_to", "y_break_space", "y_break_note"
       )) ap[[nm]] <- NULL
     }
 
     if (identical(plot_type0, "scatter")) {
       st$raw_group_colors <- NULL
-      ap$x_tick_labels_show <- NULL
       ap$x_tick_angle <- NULL
       if (isTRUE(has_color_mapping)) ap$mean_color_mode <- NULL
       if (!isTRUE(ap$scatter_jitter_enabled)) {
@@ -237,15 +241,8 @@ graph_render_state <- function(state) {
     }
     st$appearance <- ap
 
-    # style$axes mirrors the rendered axis-range values already stored under
-    # GraphState$labels. It exists for style-copy semantics, not as a second
-    # render authority.
+    # style$axes mirrors the axis ranges owned by GraphState$labels.
     st$axes <- NULL
-
-    # Shared Library binding metadata controls where future semantic style
-    # updates are sourced from. Concrete display/style values are already
-    # materialized into ordinary GraphState fields.
-    st$shared_library <- NULL
 
     ap <- st$appearance
     if (is.list(ap)) {

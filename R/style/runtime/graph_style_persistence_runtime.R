@@ -1,8 +1,5 @@
   # Active Graph style persistence.
-  # Legacy staged Project restore/remount/retry machinery was removed.
-  # Editor-local transaction primitives are initialized before runtime sourcing in
-  # R/editor/runtime/graph_editor_primitives_runtime.R. This file owns only generic style
-  # import/export/copy/paste behavior.
+  # Captures concrete Graph style and restores it during canonical replay.
 
   # ============================================================
   # Settings save / load
@@ -22,7 +19,6 @@
       legend_titles = legend_titles(),
       legend_item_labels = legend_item_labels(),
       level_labels = level_labels(),
-      shared_library = shared_style_binding(),
       # axis range is part of the rendered Graph
       # formatting and should travel with Graph書式. Axis/title text remains
       # Graph-specific content and is intentionally not copied here.
@@ -52,10 +48,10 @@
         # Summary method/unit are Plot semantics (GraphState$plot), not Style.
         # Keeping a second mirror here lets browser hydration restore a stale
         # appearance value over the canonical plot value and can self-oscillate.
-        mean_color_mode = graph_appearance_value("mean_color_mode", input$mean_color_mode),
-        bar_fill_none_fixed = graph_appearance_value("bar_fill_none_fixed", input$bar_fill_none_fixed),
-        mean_linetype = graph_appearance_value("mean_linetype", input$mean_linetype),
-        mean_shape = graph_appearance_value("mean_shape", input$mean_shape),
+        mean_color_mode = graph_appearance_value("mean_color_mode", input$mean_color_mode %||% "#000000"),
+        bar_fill_none_fixed = graph_appearance_value("bar_fill_none_fixed", input$bar_fill_none_fixed %||% FALSE),
+        mean_linetype = graph_appearance_value("mean_linetype", input$mean_linetype %||% "solid"),
+        mean_shape = graph_appearance_value("mean_shape", input$mean_shape %||% 16),
         point_size = graph_appearance_value("point_size", input$point_size),
         scatter_point_alpha = graph_appearance_value("scatter_point_alpha", input$scatter_point_alpha),
         scatter_jitter_enabled = graph_appearance_value("scatter_jitter_enabled", input$scatter_jitter_enabled),
@@ -102,7 +98,10 @@
         y_break_from = graph_appearance_value("y_break_from", input$y_break_from),
         y_break_to = graph_appearance_value("y_break_to", input$y_break_to),
         y_break_space = graph_appearance_value("y_break_space", input$y_break_space),
-        y_break_symbol = graph_appearance_value("y_break_symbol", input$y_break_symbol),
+        y_break_note = graph_appearance_value("y_break_note", input$y_break_note %||% TRUE),
+        x_title_visibility = graph_x_title_visibility_normalize(
+          graph_appearance_value("x_title_visibility", input$x_title_visibility %||% "auto")
+        ),
         x_tick_labels_show = graph_appearance_value("x_tick_labels_show", input$x_tick_labels_show),
         x_tick_angle = graph_appearance_value("x_tick_angle", input$x_tick_angle),
         legend_pos = graph_appearance_value("legend_pos", input$legend_pos),
@@ -137,9 +136,8 @@
         facet_spacing_x = graph_appearance_value("facet_spacing_x", input$facet_spacing_x)
       )
     )
-    # browser-patch PoC: generic style copy/download must see the same
-    # canonical accepted values as Project state, even though the ordinary
-    # Shiny input mirror for the three PoC controls is intentionally stale.
+    # Capture accepted browser-patched values rather than their stale Shiny
+    # input mirrors.
     graph_apply_browser_patch_style_overlay(cfg)
   })
 
@@ -155,8 +153,7 @@
     # Ordinary Graph replay receives a GraphState that has already crossed the
     # canonical import/commit normalization boundary. Re-running persistence
     # migration and legend normalization on every visit is redundant and can be
-    # expensive for large per-level style trees. Generic Style import/paste
-    # still uses the migration path because those payloads are external input.
+    # expensive for large per-level style trees.
     canonical_replay <- isTRUE(canonical_style)
     previous_style <- if (is.list(attached) && is.list(attached$style)) attached$style else NULL
     if (!isTRUE(canonical_replay)) {
@@ -174,14 +171,6 @@
       # scheduled, never leave this Graph permanently frozen in restore mode.
       if (!isTRUE(restore_release_scheduled)) restoring_style_state(FALSE)
     }, add = TRUE)
-
-    # Shared Style binding metadata is Graph-owned state. The persistent Editor
-    # must replace it on every replay just like the other style trees; otherwise
-    # the Graph visited second inherits the previous Graph's live binding.
-
-    if (isTRUE(changed_branches[["shared_library"]])) {
-      shared_style_binding(shared_style_normalize_binding(cfg$shared_library %||% NULL))
-    }
 
     # Persistent single Editor: target GraphState owns these trees completely.
     # Canonical replay only replaces branches whose semantic value
@@ -244,12 +233,6 @@
       if (!is.null(a$base_size)) updateNumericInput(session, "base_size", value = graph_style_canonical_base_size(a$base_size, 13))
       # Summary method/unit are intentionally not restored by Graph Style.
       # Their sole canonical owner is GraphState$plot.
-      if (!is.null(a$mean_color_mode)) {
-        colourpicker::updateColourInput(session, "mean_color_mode", value = normalise_colour(a$mean_color_mode, "#000000"))
-      }
-      updateCheckboxInput(session, "bar_fill_none_fixed", value = isTRUE(a$bar_fill_none_fixed))
-      if (!is.null(a$mean_linetype)) updateSelectInput(session, "mean_linetype", selected = a$mean_linetype)
-      if (!is.null(a$mean_shape)) updateSelectInput(session, "mean_shape", selected = as.character(a$mean_shape))
       if (!is.null(a$point_size)) updateNumericInput(session, "point_size", value = as.numeric(a$point_size))
       updateSliderInput(session, "scatter_point_alpha", value = as.numeric(a$scatter_point_alpha %||% 0.90))
       updateCheckboxInput(session, "scatter_jitter_enabled", value = isTRUE(a$scatter_jitter_enabled))
@@ -331,7 +314,10 @@
       if (!is.null(a$y_break_from)) updateNumericInput(session, "y_break_from", value = as.numeric(a$y_break_from))
       if (!is.null(a$y_break_to)) updateNumericInput(session, "y_break_to", value = as.numeric(a$y_break_to))
       if (!is.null(a$y_break_space)) updateNumericInput(session, "y_break_space", value = as.numeric(a$y_break_space))
-      if (!is.null(a$y_break_symbol)) updateCheckboxInput(session, "y_break_symbol", value = isTRUE(a$y_break_symbol))
+      updateCheckboxInput(session, "y_break_note",
+        value = isTRUE(graph_state_scalar(a$y_break_note, TRUE)))
+      updateSelectInput(session, "x_title_visibility",
+        selected = graph_x_title_visibility_normalize(a$x_title_visibility))
       updateCheckboxInput(
         session, "x_tick_labels_show",
         value = if (is.null(a$x_tick_labels_show)) TRUE else isTRUE(a$x_tick_labels_show)
@@ -406,6 +392,7 @@
       # Very old/partial GraphStates can lack appearance entirely. Do not let
       # the persistent Editor inherit these newly-added legend controls from
       # the previously visited Graph.
+      updateSelectInput(session, "x_title_visibility", selected = "show")
       updateCheckboxInput(session, "x_tick_labels_show", value = TRUE)
       updateSliderInput(session, "x_tick_angle", value = 0)
       updateCheckboxInput(session, "legend_colour_show", value = TRUE)

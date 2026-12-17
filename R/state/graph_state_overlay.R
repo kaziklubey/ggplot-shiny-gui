@@ -18,14 +18,6 @@ graph_state_overlay_for_profile <- function(base_state, live_state, profile) {
     if (!is.null(live_state[[key]])) out[[key]] <- live_state[[key]]
   }
 
-  # Shared Library binding metadata belongs to the source Graph/project even
-  # though concrete appearance lives inside style. Figure Controls may edit the
-  # concrete style but must not synthesize or erase this non-UI binding.
-  if (graph_editor_profile_is_figure(profile) && is.list(base_state$style)) {
-    if (!is.list(out$style)) out$style <- list()
-    out$style$shared_library <- base_state$style$shared_library %||% NULL
-  }
-
   # App/schema metadata may advance without changing field ownership.
   if (!is.null(live_state$version)) out$version <- live_state$version
   if (!is.null(live_state$schema_version)) out$schema_version <- live_state$schema_version

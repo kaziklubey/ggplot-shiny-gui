@@ -27,7 +27,7 @@ graph_legend_saved_title <- function(appearance, aesthetic) {
   if (isTRUE(show)) graph_legend_title_text(value) else NULL
 }
 
-# Group title's legacy/shared-library key remains compatible with older projects.
+# Group title's legacy key remains compatible with older projects.
 graph_group_legend_key <- function(state) {
   ap <- state$style$appearance %||% list()
   mp <- state$mapping %||% list()
@@ -219,7 +219,6 @@ graph_legend_merge_plan <- function(policy) {
 graph_legend_layer_flags <- function(policy, layer_role) {
   item <- policy$items %||% list()
   shown <- function(aes) isTRUE(item[[aes]]$active) && isTRUE(item[[aes]]$show)
-  active <- function(aes) isTRUE(item[[aes]]$active)
 
   out <- switch(
     as.character(layer_role)[1],
@@ -245,12 +244,13 @@ graph_legend_layer_flags <- function(policy, layer_role) {
     FALSE
   )
 
-  if (is.logical(out) && length(out) > 1L && !is.null(names(out))) {
-    keep <- names(out)[vapply(names(out), active, logical(1))]
-    out <- out[keep]
-    if (!length(out)) return(FALSE)
-  }
-  out
+  if (!any(out)) return(FALSE)
+  # A sole named TRUE is still isTRUE() when ggplot has no matching
+  # aesthetic; it contributes to *every* guide. Keep explicit FALSE flags
+  # even for inactive aesthetics so each glyph stays in its own guide.
+  flags <- setNames(rep(FALSE, length(item)), names(item))
+  flags[names(out)] <- out
+  flags
 }
 
 graph_legend_title_text <- function(value) {
@@ -320,9 +320,16 @@ graph_legend_guide_override <- function(policy, aesthetic) {
     # Linetype guide own the shared fixed colour override. Supplying the same
     # override.aes name from both guides makes ggplot2 emit
     # "Duplicated override.aes is ignored" every time the plot is rebuilt.
-    if (isTRUE(items$colour$active) && !same_component("shape", "colour") &&
-        !same_component("shape", "linetype")) out$colour <- "#333333"
-    if (isTRUE(items$fill$active) && !same_component("shape", "fill")) out$fill <- "#333333"
+    mapped_colour <- isTRUE(items$colour$active) || isTRUE(items$fill$active)
+    independent_shape <- !any(vapply(c("colour", "fill", "linetype"),
+      function(aes) same_component("shape", aes), logical(1)))
+    if (mapped_colour && independent_shape) {
+      # A standalone shape key must not use the first plotted group colour.
+      # Neutralise both outline and interior for filled symbols (pch 21–25).
+      out$colour <- "#333333"
+      out$fill <- "#333333"
+      out$alpha <- 1
+    }
     if (isTRUE(items$linetype$active) && !same_component("shape", "linetype")) out$linetype <- 0
     if (length(out)) return(out)
     return(NULL)
@@ -363,4 +370,111 @@ graph_apply_legend_guides <- function(plot, policy, titles = list(), layout = li
   if (length(lab_args)) plot <- plot + do.call(ggplot2::labs, lab_args)
   if (length(guide_args)) plot <- plot + do.call(ggplot2::guides, guide_args)
   plot
+}
+
+# Combined guides describe observed style tuples, not the independent factor
+# level lists. A tuple is keyed by raw values; identical display labels don't
+# imply that two values (or two variables) are interchangeable.
+graph_legend_combined_spec <- function(policy, appearance, data, labels, primary_levels) {
+  primary <- if (policy$plot_type %in% c("bar", "box")) "fill" else "colour"
+  if (!policy$plot_type %in% c("bar", "box", "line") ||
+      identical(appearance$legend_merge_mode, "separate") ||
+      !graph_legend_bool(appearance$legend_merge_colour_shape, TRUE)) return(NULL)
+
+  shown <- function(aes) isTRUE(policy$items[[aes]]$show)
+  if (!shown(primary) || !shown("shape")) return(NULL)
+  include_linetype <- shown("linetype") && graph_legend_bool(appearance$legend_merge_linetype_shape, TRUE)
+  members <- c(primary, if (include_linetype) "linetype", "shape")
+  vars <- vapply(members, function(aes) policy$items[[aes]]$variable, character(1))
+  names(vars) <- members
+  if (!all(vars %in% names(data))) return(NULL)
+
+  tuple <- as.data.frame(setNames(lapply(unique(vars), function(var) {
+    as.character(data[[var]])
+  }), unique(vars)), check.names = FALSE, stringsAsFactors = FALSE)
+  tuple <- unique(tuple[stats::complete.cases(tuple), , drop = FALSE])
+  if (!nrow(tuple)) return(NULL)
+
+  # A visible bar colour must not vanish merely because no point for that
+  # colour has an assigned shape. Keep the original primary-only key.
+  unrepresented <- setdiff(primary_levels, tuple[[vars[[primary]]]])
+  if (length(unrepresented)) {
+    plain <- tuple[rep(NA_integer_, length(unrepresented)), , drop = FALSE]
+    plain[[vars[[primary]]]] <- unrepresented
+    tuple <- rbind(tuple, plain)
+  }
+
+  # Preserve the existing style order for each aesthetic within observed tuples.
+  ordered_members <- members[!duplicated(vars)]
+  rank <- lapply(ordered_members, function(aes) {
+    match(tuple[[vars[[aes]]]], names(labels[[aes]]))
+  })
+  tuple <- tuple[do.call(order, rank), , drop = FALSE]
+  # A unique glyph per colour does not need the same condition repeated in
+  # its label. Where colour repeats, Shape is the first discriminator; a
+  # separately named Linetype is only added if still needed to identify keys.
+  label_for <- function(aes) {
+    raw <- tuple[[vars[[aes]]]]
+    label <- unname(labels[[aes]][raw])
+    label[is.na(label)] <- raw[is.na(label)]
+    label
+  }
+  repeated <- function(cols) {
+    x <- tuple[unique(vars[cols])]
+    duplicated(x) | duplicated(x, fromLast = TRUE)
+  }
+  captions <- label_for(primary)
+  if (!identical(vars[["shape"]], vars[[primary]])) {
+    use_shape <- repeated(primary)
+    captions[use_shape] <- paste(captions[use_shape], label_for("shape")[use_shape], sep = " × ")
+  }
+  if ("linetype" %in% members && !vars[["linetype"]] %in% vars[c(primary, "shape")]) {
+    use_linetype <- repeated(c(primary, "shape"))
+    captions[use_linetype] <- paste(captions[use_linetype], label_for("linetype")[use_linetype], sep = " × ")
+  }
+  list(members = members, primary = primary, variables = vars,
+       rows = tuple, captions = captions)
+}
+
+# A legend-only GeomBlank contributes no marks, axis limits or facet levels.
+# Its sole aesthetic indexes observed tuples, and the standard ggplot key
+# glyphs render the real fill, stroke, line and point styles together.
+graph_add_combined_legend <- function(plot, spec, keys, policy, titles, layout) {
+  if (is.null(spec)) return(plot)
+  ids <- as.character(seq_along(keys))
+  draw_key <- function(data, params, size) {
+    key <- keys[[as.integer(data$.ggplot_gui_combined_key)]]
+    glyphs <- list()
+    if (!is.null(key$fill)) {
+      draw_fill <- if (identical(policy$plot_type, "box")) ggplot2::draw_key_boxplot else ggplot2::draw_key_polygon
+      glyphs <- c(glyphs, list(draw_fill(key$fill, params, size)))
+    }
+    if (!is.null(key$line)) {
+      glyphs <- c(glyphs, list(ggplot2::draw_key_path(key$line, params, size)))
+    }
+    if (!is.null(key$point)) {
+      glyphs <- c(glyphs, list(ggplot2::draw_key_point(key$point, params, size)))
+    }
+    do.call(grid::grobTree, glyphs)
+  }
+  geom <- ggplot2::ggproto(NULL, ggplot2::GeomBlank,
+    default_aes = ggplot2::aes(.ggplot_gui_combined_key = NA),
+    draw_key = draw_key
+  )
+  title <- unique(unlist(lapply(spec$members, function(aes) graph_legend_title_text(titles[[aes]]))))
+  title <- if (length(title)) paste(title, collapse = " × ") else NULL
+  order <- min(unname(policy$orders[spec$members]))
+  guide <- do.call(ggplot2::guide_legend, c(list(order = order), graph_legend_layout_args(layout)))
+  plot +
+    ggplot2::layer(
+      geom = geom, stat = "identity", position = "identity",
+      data = data.frame(.ggplot_gui_key_id = factor(ids, levels = ids)),
+      mapping = ggplot2::aes(.ggplot_gui_combined_key = .ggplot_gui_key_id),
+      inherit.aes = FALSE, show.legend = c(.ggplot_gui_combined_key = TRUE, linetype = FALSE)
+    ) +
+    ggplot2::scale_discrete_manual(
+      aesthetics = ".ggplot_gui_combined_key", name = title,
+      values = setNames(seq_along(keys), ids), breaks = ids,
+      labels = spec$captions, guide = guide
+    )
 }
