@@ -67,8 +67,8 @@ document.addEventListener('click', function(ev) {
   }, {priority: 'event'});
 });
 
-function figureViewZoomFactor() {
-  var el = document.getElementById('figure_view_zoom');
+function plotViewZoomFactor(id) {
+  var el = document.getElementById(id);
   var z = el ? parseFloat(el.value) : 1;
   return (isFinite(z) && z > 0) ? z : 1;
 }
@@ -80,7 +80,7 @@ function figurePreviewHorizontalRail(vp) {
 }
 
 function fitFigurePreviewCanvas() {
-  var zoom = figureViewZoomFactor();
+  var zoom = plotViewZoomFactor("figure_view_zoom");
   var viewports = document.querySelectorAll('.figure-preview-viewport');
   viewports.forEach(function(vp) {
     var canvas = vp.querySelector('.figure-preview-canvas');
@@ -249,9 +249,8 @@ Shiny.addCustomMessageHandler('stats-restore-browser-barrier', function(msg) {
 var graphUiMountGenerations = {};
 var graphUiMountCleanups = {};
 
-// live-only Graph workspace. The browser keeps Graph id/name metadata
-// only. No SVG/PNG Graph preview cache exists; one persistent Shiny plotOutput
-// displays the ggplot generated for the current canonical GraphState.
+// Graph activation uses catalog metadata and one persistent live plotOutput.
+// Optional read-only comparison SVGs never participate in activation.
 window.ggplotGuiClientGraphCatalog = window.ggplotGuiClientGraphCatalog || {};
 window.ggplotGuiClientSelectedGraph = window.ggplotGuiClientSelectedGraph || '';
 window.ggplotGuiClientEditingGraph = window.ggplotGuiClientEditingGraph || '';
@@ -1615,6 +1614,7 @@ Shiny.addCustomMessageHandler('graph-client-catalog', function(msg) {
 Shiny.addCustomMessageHandler('graph-editor-activation-owner', function(msg) {
   var generation = Number((msg || {}).generation || 0);
   if (!generation || generation < Number(window.ggplotGuiEditorActivationGeneration || 0)) return;
+  ggplotGuiBeginCompareFrame(String((msg || {}).target || ''), generation);
   window.ggplotGuiEditorActivationGeneration = generation;
   window.ggplotGuiClientEditorReady = false;
   if (window.ggplotGuiBrowserPatchPoc) window.ggplotGuiBrowserPatchPoc.ready = false;
@@ -2048,6 +2048,7 @@ Shiny.addCustomMessageHandler('graph-editor-shell-clear', function(msg) {
   if (window.ggplotGuiBrowserPatchPoc) window.ggplotGuiBrowserPatchPoc.ready = false;
   window.ggplotGuiClientEditingGraph = '';
   window.ggplotGuiClientEditingGraphName = '';
+  ggplotGuiEndCompareFrame();
   var selected = String(msg.selected || window.ggplotGuiClientSelectedGraph || '');
   ggplotGuiRevealEditorWorkspace(selected);
   ggplotGuiUpdateEditorShell(selected, selected ? 'Editor反映エラー' : 'Graph未選択');
@@ -2060,8 +2061,6 @@ Shiny.addCustomMessageHandler('project-close-reload', function(msg) {
   window.location.reload();
 });
 
-// retired fixed Global Preview subsystem removed. The persistent
-// graph_editor_single plotOutput is the sole Graph display surface.
 
 Shiny.addCustomMessageHandler('figure-collapse-workspace-controls', function(msg) {
   // The Figure workbench is tabbed. On Project replacement return to the
@@ -2869,6 +2868,137 @@ document.addEventListener('keydown', function(e) {
   }
 });
 
+// Observe the actual preview column once it is mounted. This also covers
+// viewport changes that do not go through the sticky-plot activation hooks.
+// Retain only a passive display copy during an Editor replay. All Shiny
+// inputs, annotation events, and GraphState ownership remain in the one Editor.
+var ggplotGuiGraphComparePending = null;
+function ggplotGuiEndCompareFrame() {
+  var p = ggplotGuiGraphComparePending;
+  ggplotGuiGraphComparePending = null;
+  if (!p) return;
+  p.frozen.remove();
+  p.host.classList.remove('graph-compare-hold');
+  p.host.style.removeProperty('--graph-compare-hold-height');
+  if (p.controls && !p.controlsWereInert) p.controls.inert = false;
+}
+function ggplotGuiHoldCompareFrame(stage) {
+  var host = stage.parentElement;
+  var shots = Array.from(stage.querySelectorAll('img'));
+  if (!stage.offsetWidth || !shots.length || shots.some(function(img) {return !img.complete;})) return null;
+  var frozen = stage.cloneNode(true);
+  frozen.classList.add('graph-compare-frozen');
+  frozen.setAttribute('aria-hidden', 'true');
+  frozen.inert = true;
+  frozen.style.width = stage.offsetWidth + 'px';
+  var vars = getComputedStyle(stage);
+  ['--plot-device-width','--plot-device-height','--graph-compare-scroll-limit'].forEach(function(key) {
+    var val = vars.getPropertyValue(key);
+    if (val) frozen.style.setProperty(key, val);
+  });
+  frozen.querySelectorAll('[id]').forEach(function(node) { node.removeAttribute('id'); });
+  var liveOutput = stage.querySelector('.shiny-plot-output');
+  var copiedOutput = frozen.querySelector('.shiny-plot-output');
+  if (liveOutput && copiedOutput) {
+    var outputCss = getComputedStyle(liveOutput);
+    copiedOutput.style.width = outputCss.width;
+    copiedOutput.style.height = outputCss.height;
+    copiedOutput.style.position = outputCss.position;
+  }
+  frozen.querySelectorAll('.shiny-bound-output').forEach(function(node) {
+    node.classList.remove('shiny-bound-output', 'shiny-plot-output', 'shiny-image-output', 'shiny-html-output');
+  });
+  // Paint from decoded pixels synchronously so the copy doesn't wait for a
+  // second image load. SVG annotations are already inline and remain vector.
+  Array.from(frozen.querySelectorAll('img')).forEach(function(copy, i) {
+    var img = shots[i], css = getComputedStyle(img);
+    if (!img.naturalWidth || !img.naturalHeight) return;
+    var canvas = document.createElement('canvas');
+    var flat = !!img.closest('.graph-compare-peer');
+    var scale = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.max(1, flat ? Math.ceil(parseFloat(css.width) * scale) : img.naturalWidth);
+    canvas.height = Math.max(1, flat ? Math.ceil(parseFloat(css.height) * scale) : img.naturalHeight);
+    canvas.style.width = css.width;
+    canvas.style.height = css.height;
+    canvas.style.display = 'block';
+    try {
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      copy.replaceWith(canvas);
+    } catch (e) {
+      // The already loaded image is a passive fallback if canvas isn't available.
+    }
+  });
+  var scrollables = stage.querySelectorAll('.graph-preview-viewport,.graph-compare-peer-scroll');
+  host.style.setProperty('--graph-compare-hold-height', stage.getBoundingClientRect().height + 'px');
+  host.appendChild(frozen);
+  frozen.querySelectorAll('.graph-preview-viewport,.graph-compare-peer-scroll').forEach(function(vp, i) {
+    vp.scrollLeft = scrollables[i].scrollLeft;
+    vp.scrollTop = scrollables[i].scrollTop;
+  });
+  host.classList.add('graph-compare-hold');
+  // The old blue frame is still visible: don't edit the newly attached Graph
+  // until the displayed frame and the live editor agree again.
+  var controls = stage.closest('.graph-module')?.querySelector('.section-toolbar')?.closest('form');
+  var controlsWereInert = !!controls?.inert;
+  if (controls) controls.inert = true;
+  return {stage:stage, host:host, frozen:frozen, controls:controls, controlsWereInert:controlsWereInert};
+}
+function ggplotGuiBeginCompareFrame(id, generation) {
+  var stage = document.querySelector('.graph-compare-stage.has-peers:not(.graph-compare-frozen)');
+  var p = ggplotGuiGraphComparePending;
+  if (!stage || !id || (id === window.ggplotGuiClientEditingGraph && !p)) {
+    ggplotGuiEndCompareFrame();
+    return;
+  }
+  if (!p) {
+    // A view-only failure must not interrupt editor activation.
+    try { p = ggplotGuiHoldCompareFrame(stage); } catch (e) { return; }
+  }
+  if (p) ggplotGuiGraphComparePending = Object.assign(p, {id:id, generation:generation, src:null});
+}
+function ggplotGuiCompareFrameCurrent(p) {
+  return p && p === ggplotGuiGraphComparePending &&
+    p.generation === Number(window.ggplotGuiEditorActivationGeneration) &&
+    p.id === window.ggplotGuiClientEditingGraph && !!window.ggplotGuiClientEditorReady;
+}
+function ggplotGuiFinishCompareFrame() {
+  var p = ggplotGuiGraphComparePending;
+  if (!ggplotGuiCompareFrameCurrent(p) || !p.src) return;
+  var img = p.stage.querySelector('#graph_editor_single-plot img');
+  var owner = p.stage.querySelector('[data-compare-owner-id]');
+  if (!img || !img.complete || !img.naturalWidth || img.getAttribute('src') !== p.src ||
+      !owner || owner.dataset.compareOwnerId !== p.id ||
+      Array.from(p.stage.querySelectorAll('.graph-compare-peer img')).some(function(peer) {return !peer.complete;})) return;
+  ggplotGuiUpdatePlotDisplayGeometry(img.closest('.graph-module'));
+  ggplotGuiEndCompareFrame();
+}
+$(document).on('shiny:value.graphCompare', function(e) {
+  if (e.name !== 'graph_editor_single-plot') return;
+  var p = ggplotGuiGraphComparePending;
+  if (!ggplotGuiCompareFrameCurrent(p) || !e.value?.src) return;
+  p.src = String(e.value.src);
+  requestAnimationFrame(ggplotGuiFinishCompareFrame);
+}).on('shiny:error.graphCompare', function(e) {
+  if (e.name === 'graph_editor_single-plot' && ggplotGuiCompareFrameCurrent(ggplotGuiGraphComparePending))
+    ggplotGuiEndCompareFrame();
+}).on('shiny:disconnected.graphCompare', ggplotGuiEndCompareFrame);
+
+var ggplotGuiGraphGeometryHost = null;
+var ggplotGuiGraphGeometryResize = typeof ResizeObserver === 'function'
+  ? new ResizeObserver(function(entries) {
+      var module = entries[0]?.target.closest('.graph-module');
+      requestAnimationFrame(function() { ggplotGuiUpdatePlotDisplayGeometry(module); });
+    })
+  : null;
+var ggplotGuiGraphPeerOutput = null;
+var ggplotGuiGraphPeerChange = new MutationObserver(function(changes) {
+  var module = changes[0]?.target.closest('.graph-module');
+  requestAnimationFrame(function() {
+    ggplotGuiUpdatePlotDisplayGeometry(module);
+    ggplotGuiFinishCompareFrame();
+  });
+});
+
 // The module caches the native device dimensions. The output remains a native
 // sized Shiny plot; only the canvas and spacer own browser display geometry.
 window.updatePlotDisplayGeometry = function(module) {
@@ -2877,21 +3007,65 @@ window.updatePlotDisplayGeometry = function(module) {
   var spacer = module.querySelector('[id$=-plot_scale_spacer]');
   var follow = module.querySelector('[id$=-plot_follow]');
   var host = module.querySelector('.graph-internal-main-tabs');
-  if (!canvas || !spacer || !follow || !host) return false;
-
+  var viewport = module.querySelector('.graph-preview-viewport');
+  if (!canvas || !spacer || !follow || !host || !viewport) return false;
+  if (ggplotGuiGraphGeometryResize && host !== ggplotGuiGraphGeometryHost) {
+    ggplotGuiGraphGeometryResize.disconnect();
+    ggplotGuiGraphGeometryHost = host;
+    ggplotGuiGraphGeometryResize.observe(host);
+  }
+  var compare = document.getElementById('graph_compare_controls');
+  var peers = module.querySelector('.graph-compare-peers');
+  if (peers && peers !== ggplotGuiGraphPeerOutput) {
+    ggplotGuiGraphPeerChange.disconnect();
+    ggplotGuiGraphPeerOutput = peers;
+    ggplotGuiGraphPeerChange.observe(peers, {childList: true});
+  }
+  var count = compare ? compare.querySelectorAll('#graph_compare_ids input:checked').length : 0;
+  var wide = Math.min(window.innerWidth, host.getBoundingClientRect().width) >= (count > 1 ? 1020 : 720);
+  if (compare && host.offsetWidth > 0 && compare.dataset.narrow !== String(!wide)) {
+    compare.dataset.narrow = String(!wide);
+    Shiny.setInputValue('graph_compare_narrow', !wide, {priority:'event'});
+  }
+  var live = viewport.parentElement;
+  var stage = live.parentElement;
+  var compareMeta = peers && peers.querySelector('[data-compare-owner-order]');
+  var showPeers = !!(wide && compareMeta);
+  stage.classList.toggle('has-peers', showPeers);
+  if (!showPeers && (!wide || count === 0)) ggplotGuiEndCompareFrame();
+  live.style.order = showPeers ? compareMeta.dataset.compareOwnerOrder : '';
+  live.querySelector('.graph-compare-live-label').textContent = showPeers ? compareMeta.dataset.compareOwnerLabel + '（編集中）' : '';
+  var zoom = plotViewZoomFactor('graph_view_zoom');
   var w = Number(module.getAttribute('data-device-width'));
   var h = Number(module.getAttribute('data-device-height'));
-  if (!isFinite(w) || !isFinite(h) || w <= 0 || h <= 0) return false;
-  var hostWidth = host.getBoundingClientRect().width;
-  // A detached or hidden Editor has no measurable width. Its previous scale
-  // remains on the canvas until the same updater runs when it becomes visible.
-  if (!isFinite(hostWidth) || hostWidth <= 0) return false;
+  var hostWidth = viewport.clientWidth;
+  // A detached or hidden Editor has no measurable width.
+  if (!(w > 0 && h > 0 && hostWidth > 0) || !isFinite(w + h)) return false;
 
-  var nativeW = w + 26; // plot-panel's 12px padding and 1px border on each side
-  var nativeH = h + 26;
+  // Use the same frame inset and one fit/zoom factor for the whole row.
+  // Changing the active editor or renderer then cannot resize a duplicate.
+  var inset = 13; // 12px padding + 1px border on the live plot panel
+  var nativeW = w + 2 * inset;
+  var nativeH = h + 2 * inset;
+  var fitWidth = hostWidth, fitNativeW = nativeW, fitNativeH = nativeH;
+  var cards = [];
+  if (showPeers) peers.querySelectorAll('img[data-native-width]').forEach(function(img) {
+    var pw = Number(img.dataset.nativeWidth), ph = Number(img.dataset.nativeHeight);
+    var available = img.closest('.graph-compare-peer-scroll').clientWidth;
+    if (!(pw > 0 && ph > 0 && available > 0) || !isFinite(pw + ph)) return;
+    cards.push({img:img, button:img.closest('.graph-compare-activate'), width:pw, height:ph});
+    fitWidth = Math.min(fitWidth, available);
+    fitNativeW = Math.max(fitNativeW, pw + 2 * inset);
+    fitNativeH = Math.max(fitNativeH, ph + 2 * inset);
+  });
   var availableH = Math.max(300, Math.min(620, window.innerHeight * 0.60));
-  var scale = Math.min(1, hostWidth / nativeW, availableH / nativeH);
+  var scale = Math.min(1, fitWidth / fitNativeW, availableH / fitNativeH) * zoom;
   if (!isFinite(scale) || scale <= 0) return false;
+  cards.forEach(function(card) {
+    card.img.style.width = (card.width * scale) + 'px';
+    card.img.style.height = (card.height * scale) + 'px';
+    if (card.button) card.button.style.padding = (inset * scale) + 'px';
+  });
 
   // These variables describe the Shiny output's native device, not its
   // browser display size. The output itself receives no inline geometry.
@@ -2924,6 +3098,57 @@ Shiny.addCustomMessageHandler('set-plot-dimensions', function(msg) {
   module.setAttribute('data-device-height', String(h));
   window.dispatchEvent(new Event('graph-annotations-sync'));
   requestAnimationFrame(function() { ggplotGuiUpdatePlotDisplayGeometry(module); });
+});
+
+$(document).on('change', '#graph_view_zoom', function() {
+  ggplotGuiUpdatePlotDisplayGeometry(this.closest('.graph-module'));
+});
+$(document).on('change', '#graph_compare_ids input', function() {
+  var group = this.closest('#graph_compare_ids');
+  var picks = Array.from(group.querySelectorAll('input[type="checkbox"]'));
+  var ids = picks.filter(function(pick) { return pick.checked; }).map(function(pick) { return pick.value; });
+  picks.forEach(function(pick) { pick.disabled = !pick.checked && ids.length >= 2; });
+  ggplotGuiUpdatePlotDisplayGeometry(this.closest('.graph-module'));
+  Shiny.setInputValue('graph_compare_pick', {owner: group.dataset.compareOwner, ids: ids}, {priority: 'event'});
+});
+$(document).on('click', '.graph-compare-stage.has-peers .graph-compare-activate', function(e) {
+  var peer = this.closest('.graph-compare-peer');
+  var id = peer && peer.dataset.compareGraphId;
+  if (!id || id === window.ggplotGuiClientEditingGraph) return false;
+  // Reuse Graph tab activation, including its data/parameter flush and replay.
+  // On keyboard activation, keep focus on a control that survives the switch.
+  if (!e.originalEvent?.detail) {
+    var tab = Array.from(document.querySelectorAll('.graph-tab-btn')).find(function(btn) {
+      return btn.dataset.graphId === id;
+    });
+    if (tab) tab.focus({preventScroll: true});
+  }
+  return window.ggplotGuiSelectGraphLive(id);
+});
+document.addEventListener('load', function(e) {
+  var img = e.target;
+  if (!img || img.tagName !== 'IMG' || img.closest('.graph-compare-frozen')) return;
+  if (img.parentElement?.id === 'graph_editor_single-plot' || img.closest('.graph-compare-peer')) {
+    ggplotGuiUpdatePlotDisplayGeometry(img.closest('.graph-module'));
+    ggplotGuiFinishCompareFrame();
+  }
+}, true);
+document.addEventListener('click', function(e) {
+  var menu = document.getElementById('graph_compare_controls');
+  if (menu?.open && !menu.contains(e.target)) menu.open = false;
+});
+document.addEventListener('keydown', function(e) {
+  var menu = document.getElementById('graph_compare_controls');
+  if (e.key === 'Escape' && menu?.open) {
+    menu.open = false;
+    if (menu.contains(e.target)) menu.querySelector('summary').focus();
+  }
+});
+Shiny.addCustomMessageHandler('graph-compare-reset', function(reset) {
+  if (!reset) return;
+  ggplotGuiEndCompareFrame();
+  var el = document.getElementById('graph_compare_controls');
+  if (el) el.open = false;
 });
 
 // Shiny events are jQuery events. Native addEventListener does not receive
@@ -2994,13 +3219,19 @@ Shiny.addCustomMessageHandler('refresh-visible-graph-ui', function(msg) {
     var enabled = box.getAttribute('data-follow') === 'true';
     var mobile = window.innerWidth <= 991;
 
-    // Measure full content height without letting the fixed max-height
-    // hide the fact that the Graph is larger than the viewport.
-    var fullHeight = Math.max(
-      box.scrollHeight || 0,
-      box.getBoundingClientRect().height || 0
-    );
     var availableHeight = Math.max(240, window.innerHeight - 30);
+    var stage = box.querySelector('.graph-compare-stage:not(.graph-compare-frozen)');
+    if (stage && enabled && !mobile && stage.classList.contains('has-peers')) {
+      // Reserve room for the controls above the plots. Clip only the preview
+      // viewports, without shrinking their scale or disabling outer follow.
+      var vp = stage.querySelector('.graph-preview-viewport');
+      var stageRect = stage.getBoundingClientRect();
+      var chromeHeight = Math.max(0, box.getBoundingClientRect().height - stageRect.height);
+      var labelHeight = Math.max(0, vp.getBoundingClientRect().top - stageRect.top);
+      var limit = Math.floor(availableHeight - chromeHeight - labelHeight - 6);
+      stage.style.setProperty('--graph-compare-scroll-limit', Math.max(100, limit) + 'px');
+    } else if (stage) stage.style.removeProperty('--graph-compare-scroll-limit');
+    var fullHeight = Math.max(box.scrollHeight || 0, box.getBoundingClientRect().height || 0);
     var oversize = fullHeight > availableHeight;
 
     // A Graph that cannot fit in the viewport must remain in normal flow.
@@ -3136,11 +3367,9 @@ Shiny.addCustomMessageHandler('refresh-visible-graph-ui', function(msg) {
       var anchor = module.querySelector('[id$=-plot_anchor]');
       var box = module.querySelector('[id$=-plot_follow]');
       var spacer = module.querySelector('[id$=-plot_scale_spacer]');
-      var host = module.querySelector('.graph-internal-main-tabs');
       if (anchor) plotFollowResizeObserver.observe(anchor);
       if (box) plotFollowResizeObserver.observe(box);
       if (spacer) plotFollowResizeObserver.observe(spacer);
-      if (host) plotFollowResizeObserver.observe(host);
     });
   }
   window.ggplotGuiObserveVisiblePlotFollow = observeVisiblePlotFollow;
@@ -3320,6 +3549,18 @@ Shiny.addCustomMessageHandler('refresh-visible-graph-ui', function(msg) {
   }
 
 
+  // The receipt identifies exactly the bytes whose browser write succeeded;
+  // a picker cancellation or a newer edit must never clear a newer draft.
+  async function projectRecoveryReceipt(blob, enabled) {
+    if (!enabled || !window.crypto?.subtle) return '';
+    try {
+      const hash = await window.crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+      return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
+    } catch (e) {
+      return '';
+    }
+  }
+
   async function ensureHandlePermission(handle) {
     if (!handle) return false;
 
@@ -3415,7 +3656,141 @@ Shiny.addCustomMessageHandler('refresh-visible-graph-ui', function(msg) {
   }
 
 
+  // Separate, read-only export lease. The project handle only seeds the
+  // picker's starting folder; only the explicitly chosen output is writable.
+  var exportContext = {key:'', remember:false, handle:null};
+  var exportInFlight = false;
+  var exportClickBypass = false;
+
+  function reportExportTimezone() {
+    if (window.Shiny) Shiny.setInputValue('export_utc_offset_minutes', -new Date().getTimezoneOffset());
+  }
+
+  async function refreshExportContext(key, remember) {
+    var ctx = {key:key || '', remember:!!remember, handle:null};
+    exportContext = ctx;
+    if (!ctx.key || !ctx.remember || typeof window.showSaveFilePicker !== 'function') return;
+    try {
+      var saved = await loadPersistentHandle(ctx.key);
+      var handle = saved && saved.handle;
+      if (handle && /\.ggplotpack$/i.test(handle.name || '') && await projectFileHandleStillExists(handle) &&
+          exportContext === ctx) ctx.handle = handle;
+    } catch (e) {}
+  }
+
+  function exportBaseName(value, fallback) {
+    return (String(value || '').trim() || fallback).replace(/[\\/:*?"<>|]+/g, '_');
+  }
+
+  function exportStamp() {
+    var d = new Date();
+    function pad(x) { return String(x).padStart(2, '0'); }
+    return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()) + '_' +
+      pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
+  }
+
+  function exportInfo(id) {
+    var project = exportBaseName(document.querySelector('#project_name')?.value, 'Project');
+    if (id === 'project_palette_export') {
+      var paletteName = document.getElementById(id)?.getAttribute('data-export-filename');
+      return paletteName ? {ext:'json', name:paletteName} : null;
+    }
+    var figure = id === 'download_figure';
+    var fmt = (document.querySelector(figure ? '#figure_export_format' : '#top_export_format')?.value || 'svg');
+    if (!['svg','svg_office','png','pdf','pptx'].includes(fmt)) return null;
+    var ext = fmt === 'svg_office' ? 'svg' : fmt;
+    var stamp = fmt === 'pptx' ? '' : '_' + exportStamp();
+    if (figure) {
+      var suffix = fmt === 'pptx' ? '_Figure_Editable' : fmt === 'svg_office' ? '_Figure_PowerPoint' : '_Figure';
+      return {ext:ext, format:fmt, name:project + suffix + stamp + '.' + ext};
+    }
+    var target = document.querySelector('#top_export_target')?.value || 'current';
+    var catalog = window.ggplotGuiClientGraphCatalog || {};
+    var ids = target === 'all' ? Object.keys(catalog) :
+      target === 'selected' ? Array.from(document.querySelectorAll('#bulk_export_selected input:checked'), e=>e.value) :
+      [window.ggplotGuiClientEditingGraph];
+    ids = ids.filter(id=>catalog[id]);
+    if (ids.length === 1) return {ext:ext, format:fmt, name:exportBaseName(catalog[ids[0]].name,'Graph') + stamp + '.' + ext};
+    if (ids.length > 1) return {ext:'zip', format:fmt, name:project + '_' + ext.toUpperCase() + stamp + '.zip'};
+    return null;
+  }
+
+  function exportNotice(message) {
+    if (window.Shiny) Shiny.setInputValue('project_export_browser_error', {message:message, at:Date.now()}, {priority:'event'});
+  }
+
+  function exportOrdinaryDownload(link) {
+    exportClickBypass = true;
+    try { link.click(); } finally { exportClickBypass = false; }
+  }
+
+  // Capture before Shiny/browser navigation. Invoke the picker immediately,
+  // without an IndexedDB lookup, fetch, or Shiny round trip in this gesture.
+  document.addEventListener('click', async function(ev) {
+    var link = ev.target?.closest?.('#download_graphs, #download_figure, #project_palette_export');
+    if (!link || exportClickBypass || ev.defaultPrevented) return;
+    reportExportTimezone();
+    var ctx = exportContext;
+    var enabled = document.getElementById('remember_project_save_destination');
+    if (!ctx.handle || !ctx.remember || (enabled && !enabled.checked) || typeof window.showSaveFilePicker !== 'function') return;
+    if (!link.getAttribute('href') || link.classList.contains('disabled') || link.hasAttribute('disabled')) return;
+    var info = exportInfo(link.id);
+    if (!info) return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    if (exportInFlight) return;
+    exportInFlight = true;
+    var mime = {svg:'image/svg+xml', png:'image/png', pdf:'application/pdf', pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation', json:'application/json', zip:'application/zip'};
+    var handle;
+    var href = link.href;
+    try {
+      try {
+        var options = {startIn:ctx.handle, suggestedName:info.name, excludeAcceptAllOption:true,
+          types:[{description:info.ext.toUpperCase(), accept:{[mime[info.ext]]:['.'+info.ext]}}]};
+        handle = await window.showSaveFilePicker(options);
+      } catch (error) {
+        if (error?.name !== 'AbortError' && exportContext === ctx && link.isConnected) {
+          exportOrdinaryDownload(link);
+        }
+        return;
+      }
+      if (!handle || exportContext !== ctx || !link.isConnected || link.href !== href) return;
+      var latest = exportInfo(link.id);
+      if (!latest || latest.ext !== info.ext || latest.format !== info.format) {
+        throw new Error('書き出し形式を変更したため、もう一度書き出してください。');
+      }
+      if (!String(handle.name || '').toLowerCase().endsWith('.'+info.ext)) {
+        throw new Error('書き出し形式と同じ拡張子を指定してください。');
+      }
+      var url = new URL(href, window.location.href);
+      if (url.origin !== window.location.origin) throw new Error('書き出し先を取得できません。');
+      url.searchParams.set('_ggplot_export', String(Date.now()));
+      var response = await fetch(url, {credentials:'same-origin', cache:'no-store'});
+      if (!response.ok) throw new Error('書き出しデータを取得できません。');
+      var blob = await response.blob();
+      if (!blob.size || /text\/html/i.test(blob.type)) throw new Error('書き出しデータが空、または読み込めません。');
+      if (exportContext !== ctx || !link.isConnected) return;
+      var writable = await handle.createWritable();
+      try {
+        await writable.write(blob);
+        await writable.close();
+      } catch (e) {
+        try { await writable.abort(); } catch (ignored) {}
+        throw e;
+      }
+    } catch (e) {
+      exportNotice(e && e.message ? e.message : '書き出しに失敗しました。');
+    } finally {
+      exportInFlight = false;
+    }
+  }, true);
+
+  $(document).on('shiny:connected.projectExport', reportExportTimezone);
+
   if (window.Shiny) {
+    Shiny.addCustomMessageHandler('project-export-context', function(msg) {
+      refreshExportContext(msg.projectKey, msg.remember);
+    });
     var pendingProjectSaveAsHandle = null;
     var pendingProjectSaveAsMeta = null;
 
@@ -3565,6 +3940,7 @@ Shiny.addCustomMessageHandler('refresh-visible-graph-ui', function(msg) {
             projectName: msg.projectName || meta.projectName || '',
             projectKey: projectKey,
             remembered: remember,
+            recoveryReceipt: await projectRecoveryReceipt(blob, msg.recoveryReceipt),
             nonce: Date.now()
           },
           {priority: 'event'}
@@ -3665,6 +4041,7 @@ Shiny.addCustomMessageHandler('refresh-visible-graph-ui', function(msg) {
           if (remember) {
             try {
               await savePersistentHandle(projectKey, handle);
+              if (exportContext.key === projectKey) refreshExportContext(projectKey, true);
               updateSaveDestinationStatus(
                 '保存先を記憶中: ' + (handle.name || msg.filename)
               );
@@ -3715,6 +4092,7 @@ Shiny.addCustomMessageHandler('refresh-visible-graph-ui', function(msg) {
           if (remember) {
             try {
               await savePersistentHandle(projectKey, handle);
+              if (exportContext.key === projectKey) refreshExportContext(projectKey, true);
               updateSaveDestinationStatus(
                 '保存先を記憶中: ' + (handle.name || msg.filename)
               );
@@ -3742,6 +4120,7 @@ Shiny.addCustomMessageHandler('refresh-visible-graph-ui', function(msg) {
             fallback: false,
             name: handle.name || msg.filename,
             remembered: remember,
+            recoveryReceipt: await projectRecoveryReceipt(blob, msg.recoveryReceipt),
             nonce: Date.now()
           },
           {priority: 'event'}
@@ -3955,8 +4334,14 @@ Shiny.addCustomMessageHandler('refresh-visible-graph-ui', function(msg) {
     }
 
     var projectDisplayLifecycle = window.ggplotGuiCreateProjectDisplayLifecycle(
-      function() { applyProjectLoadOverlay({mode:'hidden'}); },
-      function(message) { applyProjectLoadOverlay({mode:'failed', message:message}); }
+      function() {
+        applyProjectLoadOverlay({mode:'hidden'});
+        document.dispatchEvent(new CustomEvent('ggplot-project-displayed', {detail:true}));
+      },
+      function(message) {
+        applyProjectLoadOverlay({mode:'failed', message:message});
+        document.dispatchEvent(new CustomEvent('ggplot-project-displayed', {detail:false}));
+      }
     );
     Shiny.addCustomMessageHandler('project-load-overlay', applyProjectLoadOverlay);
 
@@ -4080,6 +4465,79 @@ Shiny.addCustomMessageHandler('refresh-visible-graph-ui', function(msg) {
       updateSaveDestinationStatus('');
     });
   }
+})();
+
+// A trusted click opens each selected draft while the browser still grants
+// user activation. The fragment is an opaque local ticket, not a file path.
+(function() {
+  var match = window.location && /^#project-recovery=([a-f0-9]{64})$/.exec(window.location.hash);
+  if (match) {
+    document.addEventListener('ggplot-project-displayed', function (event) {
+      if (window.Shiny) Shiny.setInputValue('project_recovery_displayed', event.detail === true, {priority:'event'});
+    }, {once:true});
+    $(document).one('shiny:connected', function() {
+      Shiny.setInputValue('project_recovery_ticket', match[1], {priority: 'event'});
+      history.replaceState(null, '', location.pathname + location.search);
+      var content = document.getElementById('app_startup_content');
+      var done = function() {
+        if (!content || content.hasAttribute('inert')) return;
+        observer.disconnect();
+        Shiny.setInputValue('project_recovery_ready', true, {priority: 'event'});
+      };
+      var observer = new MutationObserver(done);
+      if (content) observer.observe(content, {attributes: true, attributeFilter: ['inert']});
+      done();
+    });
+  }
+  if (window.Shiny && typeof Shiny.addCustomMessageHandler === 'function') {
+    Shiny.addCustomMessageHandler('project-recovery-notice', function (message) {
+      var notice = document.getElementById('project_recovery_popup_notice');
+      if (notice) notice.textContent = message.text || '';
+    });
+    Shiny.addCustomMessageHandler('project-recovery-partial', function (message) {
+      var notice = document.getElementById('project_recovery_popup_notice');
+      var select = document.getElementById('project_recovery_choice');
+      if (!notice || !select) return;
+      if (select.selectize) {
+        (message.remove || []).forEach(function(key) { select.selectize.removeOption(key, true); });
+        select.selectize.setValue(message.remaining || []);
+      }
+      notice.dataset.pending = '0';
+      notice.textContent = message.text || '';
+    });
+  }
+  document.addEventListener('click', function(ev) {
+    var button = ev.target.closest('#project_recovery_restore, #project_recovery_new_window');
+    if (!button) return;
+    var select = document.getElementById('project_recovery_choice');
+    if (!select) return;
+    var chosen = Array.from(select.selectedOptions);
+    var activeNotice = document.getElementById('project_recovery_popup_notice');
+    if (button.id === 'project_recovery_restore' && chosen.length === 1 &&
+        (!activeNotice || activeNotice.dataset.pending !== '1')) return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    var notice = document.getElementById('project_recovery_popup_notice');
+    if (!notice || notice.dataset.pending === '1') return;
+    var keys = [], opened = [];
+    for (var option of chosen) {
+      if (!/^[a-f0-9]{64}$/.test(option.value)) continue;
+      keys.push(option.value);
+      var popup = window.open(location.origin + location.pathname + location.search + '#project-recovery=' + option.value, '_blank');
+      if (!popup) continue;
+      popup.opener = null;
+      opened.push(option.value);
+    }
+    var blocked = keys.length - opened.length;
+    if (opened.length && window.Shiny) {
+      notice.dataset.pending = '1';
+      Shiny.setInputValue('project_recovery_launched', {keys:keys, opened:opened}, {priority:'event'});
+    }
+    notice.textContent = !chosen.length ? '下書きを選んでください。' : blocked ?
+      blocked + '件のウィンドウがブロックされました。' + (opened.length ? '開いた分の復元を確認しています。' :
+        'ポップアップを許可するか、1件ずつ選び「別窓に復元」を使ってください。') :
+      '別ウィンドウで復元を確認しています…';
+  }, true);
 })();
 
 // candidate12: atomic, source-pair-bound live gap changes. One event owns the

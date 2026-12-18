@@ -331,7 +331,6 @@ shinyServer(function(input, output, session) {
   # STYLE_ONLY edits redraw the source but do not force Auto-fit measurement.
   figure_geometry_revision <- reactiveVal(0L)
   figure_workspace_active <- reactiveVal(FALSE)
-  figure_reorder_undo <- reactiveVal(NULL)
   figure_requested_free_padding <- reactiveVal(24)
   figure_external_assets <- reactiveVal(list())
   figure_requested_external_assets <- reactiveVal(list())
@@ -481,9 +480,8 @@ shinyServer(function(input, output, session) {
     drop_named(figure_override_drafts)
     drop_named(figure_requested_overrides)
 
-    # Reorder undo owns a complete historical layout. Once a source Graph is
-    # deleted, that history is invalid and must never reintroduce its ID.
-    figure_reorder_undo(NULL)
+    # Figure actions may reference a Graph removed outside Figure history.
+    history_clear_figure()
 
     try(figure_plot_revisions[[id]] <- NULL, silent = TRUE)
     try(figure_snapshot_revisions[[id]] <- NULL, silent = TRUE)
@@ -916,6 +914,8 @@ shinyServer(function(input, output, session) {
       return(invisible(FALSE))
     }
     graph_state_revision[[id]] <- graph_state_revision_value(id) + 1L
+    history_graph_nonundoable_transition(id, source)
+    history_graph_commit(id, previous, state, source)
     ca[[id]] <- list(state = state)
     graph_state_cache(ca)
     invisible(TRUE)
@@ -990,6 +990,8 @@ shinyServer(function(input, output, session) {
   cache_remove <- function(id) {
     ca <- isolate(graph_state_cache())
     ca[[id]] <- NULL
+    history_stacks$drop(history_graph_key(id))
+    history_touch()
     graph_state_cache(ca)
     invisible(TRUE)
   }
@@ -1071,6 +1073,7 @@ shinyServer(function(input, output, session) {
     id <- as.character(id %||% "")[1]
     if (!nzchar(id) || !is.list(state)) return(invisible(FALSE))
     states <- isolate(figure_edit_states())
+    history_note_figure_editor(id, reason, states[[id]], state)
     states[[id]] <- state
     figure_edit_states(states)
     diag_log("FIGURE-EDIT-STATE", paste0("stored reason=", reason, " plot_type=", as.character(state$plot$type %||% "<NULL>")[1]), id = id)
@@ -1587,5 +1590,7 @@ shinyServer(function(input, output, session) {
   sys.source(file.path(getwd(), "R/server/figure/server_figure_legend_reactivity_runtime.R"), envir = environment())
 
   sys.source(file.path(getwd(), "R/server/export/server_graph_export_runtime.R"), envir = environment())
+  sys.source(file.path(getwd(), "R/server/history/server_edit_history_runtime.R"), envir = environment())
+  sys.source(file.path(getwd(), "R/server/graph/server_graph_compare_runtime.R"), envir = environment())
 
 })

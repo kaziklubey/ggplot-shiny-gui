@@ -26,8 +26,15 @@ for (pkg in req) ensure_package(pkg, lib_path)
 app_port <- suppressWarnings(as.integer(Sys.getenv("GGPLOT_GUI_PORT", "4006")))
 if (is.na(app_port) || app_port < 1L || app_port > 65535L) app_port <- 4006L
 
+# This entry point is the local desktop launcher. Deploy the application
+# directory (not run.R) for hosted Shiny; recovery never defaults on there.
+if (!nzchar(Sys.getenv("GGPLOT_GUI_LOCAL_RECOVERY"))) {
+  Sys.setenv(GGPLOT_GUI_LOCAL_RECOVERY = "1")
+}
+
 shiny::runApp(
   appDir = app_dir,
   launch.browser = TRUE,
+  host = "127.0.0.1",
   port = app_port
 )
