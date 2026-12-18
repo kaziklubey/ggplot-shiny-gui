@@ -30,6 +30,8 @@
     }))
   })
 
+  project_palette_export_filename <- function() paste0("ggplot_project_palette_", Sys.Date(), ".json")
+
   observeEvent(input$project_palette_manage, {
     showModal(modalDialog(
       title = "Projectの色",
@@ -38,7 +40,8 @@
       uiOutput("project_palette_summary"),
       tags$hr(),
       fileInput("project_palette_import_file", "パレットJSONを読み込む", accept = ".json"),
-      downloadButton("project_palette_export", "パレットを書き出す"),
+      downloadButton("project_palette_export", "パレットを書き出す",
+        `data-export-filename` = project_palette_export_filename()),
       footer = modalButton("閉じる")
     ))
   }, ignoreInit = TRUE)
@@ -57,7 +60,7 @@
   }, ignoreInit = TRUE)
 
   output$project_palette_export <- downloadHandler(
-    filename = function() paste0("ggplot_project_palette_", Sys.Date(), ".json"),
+    filename = project_palette_export_filename,
     content = function(file) {
       jsonlite::write_json(list(
         format = "ggplot-project-palette", version = 1L,

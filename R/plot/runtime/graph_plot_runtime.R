@@ -3,7 +3,10 @@
   # ============================================================
 
 make_plot <- reactive({
-    build_generation <- as.integer(isolate(graph_editor_activation_generation()) %||% 0L)
+    # If a consumer sees a superseded attachment, the first req aborts
+    # before it can subscribe to render_gate()/plot_build_revision(). Track
+    # module activation here so that the cached validation is retried on replay.
+    build_generation <- as.integer(graph_editor_activation_generation() %||% 0L)
     shiny::req(graph_activation_current(build_generation))
     # persistent single-Editor Graph switches are one render
     # transaction. Do not rebuild while the outer owner is HYDRATING/SYNCING.

@@ -168,7 +168,7 @@ figure_legend_grob_asset <- function(p, reference_res = 120, preferred_origin = 
   )
 }
 
-figure_plot_svg_text <- function(p, width_px, height_px, reference_res = 120) {
+figure_plot_svg_text <- function(p, width_px, height_px, reference_res = 120, standalone = FALSE) {
   if (is.null(p)) return(NULL)
   rr <- suppressWarnings(as.numeric(reference_res)[1])
   if (!is.finite(rr) || rr <= 0) rr <- 120
@@ -176,10 +176,8 @@ figure_plot_svg_text <- function(p, width_px, height_px, reference_res = 120) {
   hh <- suppressWarnings(as.numeric(height_px)[1])
   if (!is.finite(ww) || ww <= 0 || !is.finite(hh) || hh <= 0) return(NULL)
 
-  # Use a real temporary SVG file instead of svgstring()/data URI. The latter
-  # proved browser-sensitive (broken <img> previews on Windows).
-  # The generated SVG is then embedded inline into the Shiny DOM, so no temp
-  # path needs to be web-accessible and vector scaling stays crisp.
+  # Share one file-backed renderer. Inline Figure fragments omit the XML
+  # wrapper; Graph comparison embeds a standalone SVG in an image element.
   path <- tempfile(fileext = ".svg")
   on.exit(unlink(path), add = TRUE)
   ok <- tryCatch({
@@ -188,7 +186,7 @@ figure_plot_svg_text <- function(p, width_px, height_px, reference_res = 120) {
       width = max(0.1, ww / rr),
       height = max(0.1, hh / rr),
       bg = "transparent",
-      standalone = FALSE
+      standalone = isTRUE(standalone)
     )
     dev_id <- grDevices::dev.cur()
     closed <- FALSE

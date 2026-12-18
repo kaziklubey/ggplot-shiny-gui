@@ -1862,13 +1862,13 @@
         fmt, png = "png", pdf = "pdf", svg = "svg", svg_office = "svg", pptx = "pptx", "png"
       )
       suffix <- if (identical(fmt, "pptx")) {
-        "_Figure_Editable."
+        "_Figure_Editable"
       } else if (identical(fmt, "svg_office")) {
-        "_Figure_PowerPoint."
+        "_Figure_PowerPoint"
       } else {
-        "_Figure."
+        "_Figure"
       }
-      paste0(safe_name(input$project_name, "Project"), suffix, ext)
+      paste0(safe_name(input$project_name, "Project"), suffix, app_export_image_suffix(fmt), ".", ext)
     },
     content = function(file) {
       fmt <- isolate(input$figure_export_format %||% "png")

@@ -47,13 +47,14 @@
   # materializers are read-only and are never flushed back into the Registry.
 
 
-  graph_state_for_save <- function(id) {
+  graph_state_for_save <- function(id, quiet = FALSE) {
     if (!cache_has(id)) {
       diag_log("STATE-SAVE", "source=registry missing=TRUE", id = id)
       return(NULL)
     }
 
     st <- cache_get(id)
+    if (isTRUE(quiet)) return(st)
     plot_type <- tryCatch(as.character(st$plot$type %||% "<NULL>")[1], error = function(e) "<ERR>")
     stats_rr <- st$statistics_recipes
     stats_n <- if (is.list(stats_rr)) length(stats_rr) else 0L
@@ -148,7 +149,6 @@
       figure_override_drafts(list())
       figure_autofit_revision(0L)
       figure_geometry_revision(0L)
-      figure_reorder_undo(NULL)
       figure_edit_states(list())
       figure_control_restore_seed(list(width = 1600, height = 1000, gap_x = 12, gap_y = 12, mode = "auto", basis = "panel_legend", title_align = "none", layout_mode = "row", autofit_policy = "live", free_padding = 24, column_scope = "shared", row_align = "left"))
       diag_log("FIGURE-RESTORE", "canonical default staged; runtime=dormant")
@@ -356,7 +356,6 @@
     figure_layout_state(layout)
     figure_override_drafts(new_overrides)
     figure_autofit_revision(0L)
-    figure_reorder_undo(NULL)
     figure_external_assets(external_assets)
     figure_control_restore_seed(list(width = cw, height = ch, gap_x = gx, gap_y = gy, mode = size_mode, basis = size_basis, title_align = title_align, layout_mode = layout_mode, autofit_policy = autofit_policy, free_padding = free_padding,
                                      column_scope = column_scope, row_align = row_align))
@@ -372,18 +371,18 @@
     invisible(TRUE)
   }
 
-  build_project <- function() {
+  build_project <- function(settle = TRUE, use_save_overrides = TRUE) {
     # Close the user-edit/save races before serialization. First merge each
     # READY module's in-memory Statistics recipe collection into its canonical
     # GraphState; then commit the active editor's complete state so the selected
     # Analysis' currently visible inputs win over the in-memory recipe snapshot.
     # Computed Statistics output is never serialized.
-    try(flush_active_graph_to_registry(), silent = TRUE)
+    if (isTRUE(settle)) try(flush_active_graph_to_registry(), silent = TRUE)
 
     # Commit the currently visible Figure Inspector values before serialising. In most
     # interactions its observer has already done this, but this closes the small
     # race where the user edits a field and immediately saves the Project.
-    try(capture_current_figure_override(), silent = TRUE)
+    if (isTRUE(settle)) try(capture_current_figure_override(), silent = TRUE)
     meta <- isolate(graph_meta())
     graphs <- vector("list", nrow(meta))
     names(graphs) <- meta$id
@@ -392,7 +391,7 @@
       id <- meta$id[i]
       graphs[[id]] <- list(
         name = meta$name[i],
-        state = graph_state_for_save(id)
+        state = graph_state_for_save(id, quiet = !isTRUE(settle))
       )
     }
 
@@ -400,11 +399,11 @@
       version = "3.4.0-alpha6-a4-semantic-fix",
       app = "ggplot GUI",
       project_uuid = {
-        uo <- shiny::isolate(project_uuid_save_override())
+        uo <- if (isTRUE(use_save_overrides)) shiny::isolate(project_uuid_save_override())
         if (!is.null(uo) && valid_project_uuid(uo)) as.character(uo) else shiny::isolate(project_uuid())
       },
       project_name = {
-        nm_override <- shiny::isolate(project_name_save_override())
+        nm_override <- if (isTRUE(use_save_overrides)) shiny::isolate(project_name_save_override())
         if (!is.null(nm_override) && nzchar(as.character(nm_override))) {
           as.character(nm_override)
         } else {
@@ -550,15 +549,15 @@
     out
   }
 
-  write_project_package <- function(file) {
+  write_project_package <- function(file, proj_obj = build_project(), recovery_meta = NULL) {
     root <- tempfile("ggplot_project_")
     dir.create(root, recursive = TRUE, showWarnings = FALSE)
     on.exit(unlink(root, recursive = TRUE, force = TRUE), add = TRUE)
     dir.create(file.path(root, "preview"), recursive = TRUE, showWarnings = FALSE)
     dir.create(file.path(root, "assets"), recursive = TRUE, showWarnings = FALSE)
 
-    proj_obj <- build_project()
     saveRDS(proj_obj, file.path(root, "project.rds"), compress = "gzip", version = 3)
+    if (!is.null(recovery_meta)) saveRDS(recovery_meta, file.path(root, "recovery.rds"), version = 3)
     # GraphState is the only persisted Graph authority. Graph SVG
     # previews are no longer generated or serialized; Figure snapshots remain
     # explicit point-in-time assets and continue to be packaged.
@@ -678,7 +677,9 @@
     contentType = "application/zip",
     content = function(file) {
       diag_log("PROJECT-SAVE", paste0("format=ggplotpack filename=", project_filename()))
-      write_project_package(file)
+      saved_project <- build_project()
+      write_project_package(file, saved_project)
+      project_recovery_register_manual_payload(file, saved_project)
     }
   )
 
@@ -741,7 +742,8 @@
           projectName = selected_name,
           projectKey = selected_uuid,
           oldProjectKey = old_uuid,
-          remember = remember_now
+          remember = remember_now,
+          recoveryReceipt = project_recovery_local()
         )
       )
     }, once = TRUE)
@@ -759,7 +761,8 @@
           linkId = "download_project_overwrite_payload",
           filename = filename_now,
           projectKey = project_key_now,
-          remember = remember_now
+          remember = remember_now,
+          recoveryReceipt = project_recovery_local()
         )
       )
     }, once = TRUE)
@@ -809,6 +812,7 @@
     project_uuid_save_override(NULL)
 
     if (isTRUE(st$ok)) {
+      project_recovery_accept_manual_receipt(st$recoveryReceipt)
       saved_uuid <- as.character(st$projectKey %||% pending_uuid %||% "")
       if (valid_project_uuid(saved_uuid)) project_uuid(saved_uuid)
       saved_project_name <- as.character(st$projectName %||% "")
@@ -870,6 +874,7 @@
     if (is.null(st)) return()
 
     if (isTRUE(st$ok)) {
+      project_recovery_accept_manual_receipt(st$recoveryReceipt)
       if (isTRUE(st$remembered)) {
         project_remember_pref(TRUE)
         project_save_destination_available(TRUE)
@@ -1258,10 +1263,15 @@
         " selection_match=", isTRUE(matched)
       )
     )
+    load_project_path(input$upload_project_all$datapath)
+  }, ignoreInit = TRUE)
+
+  load_project_path <- function(path, recovering = FALSE) {
+    if (project_load_action_blocked("project-reload")) return(invisible(FALSE))
     begin_project_load_lock()
     project_file_read(FALSE)
 
-    cfg <- read_project_file(input$upload_project_all$datapath)
+    cfg <- read_project_file(path)
 
     if (is.null(cfg) || !is.list(cfg)) {
       detail <- isolate(project_read_error())
@@ -1280,6 +1290,7 @@
     # A validated Project request owns the Editor immediately. Invalidate the
     # old Graph transaction before the phase flush and registry restore, so
     # any remaining old callbacks cannot advance while the new Project waits.
+    project_recovery_prepare_project_load(recovering)
     editor_activation_supersede("project-replace")
     editing_graph_id("")
     graph_single_editor_loading(FALSE)
@@ -1360,6 +1371,7 @@
          envir = graph_single_editor_visit_cache)
     }
 
+    history_clear_project()
     graph_state_cache(list())
     graph_meta(data.frame(
       id = character(0),
@@ -1559,8 +1571,10 @@
       figure_preview_count = length(mapped_figure_previews)
     )
     }, once = TRUE)
-    invisible(NULL)
-  })
+    invisible(TRUE)
+  }
+
+  sys.source(file.path(getwd(), "R/server/project/server_project_recovery_runtime.R"), envir = environment())
 
   # Close Project is an explicit hard boundary. A full session reset
   # is safer than manually clearing dozens of Graph/Figure/editor reactive
@@ -1580,6 +1594,7 @@
   }, ignoreInit = TRUE)
 
   observeEvent(input$close_project_confirm, {
+    project_recovery_close_project()
     removeModal()
     diag_log("PROJECT-CLOSE", "confirmed; hard session reset to pristine Editor")
     session$sendCustomMessage("project-close-reload", list())

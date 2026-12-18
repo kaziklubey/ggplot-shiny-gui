@@ -69,34 +69,43 @@
           as.integer(round(initial_plot_height_px))
         ),
         uiOutput("plot_note"),
-        # Preview scrolling/zooming belongs to the graph viewport only.
-        div(
-          id = session$ns("plot_viewport"),
-          class = "graph-preview-viewport",
-          # the viewport is only the clipping/scrolling window. The
-          # native Graph keeps its own geometry inside a scale canvas, while a
-          # spacer reserves the *displayed* geometry after browser zoom.
-          div(
-            id = session$ns("plot_scale_spacer"),
-            class = "graph-preview-scale-spacer",
-            div(
-              id = session$ns("plot_scale_canvas"),
-              class = "graph-preview-scale-canvas",
+        graph_compare_toolbar_ui(),
+        div(class = "graph-compare-frame",
+          div(class = "graph-compare-stage",
+            div(class = "graph-compare-live",
+              tags$div(class = "graph-compare-live-label"),
+              # Preview scrolling/zooming belongs to the graph viewport only.
               div(
-                id = session$ns("plot_panel"),
-                class = "plot-panel",
-                plotOutput(
-                  "plot",
-                  width = paste0(as.integer(round(initial_plot_width_px)), "px"),
-                  height = paste0(as.integer(round(initial_plot_height_px)), "px")
-                ),
-                tags$svg(class = "graph-canvas-annotation-layer",
-                  xmlns = "http://www.w3.org/2000/svg", preserveAspectRatio = "none",
-                  viewBox = sprintf("0 0 %d %d", as.integer(round(initial_plot_width_px)),
-                    as.integer(round(initial_plot_height_px))),
-                  `data-annotation-geometry` = figure_annotation_geometry_json)
+                id = session$ns("plot_viewport"),
+                class = "graph-preview-viewport",
+                # the viewport is only the clipping/scrolling window. The
+                # native Graph keeps its own geometry inside a scale canvas, while a
+                # spacer reserves the *displayed* geometry after browser zoom.
+                div(
+                  id = session$ns("plot_scale_spacer"),
+                  class = "graph-preview-scale-spacer",
+                  div(
+                    id = session$ns("plot_scale_canvas"),
+                    class = "graph-preview-scale-canvas",
+                    div(
+                      id = session$ns("plot_panel"),
+                      class = "plot-panel",
+                      plotOutput(
+                        "plot",
+                        width = paste0(as.integer(round(initial_plot_width_px)), "px"),
+                        height = paste0(as.integer(round(initial_plot_height_px)), "px")
+                      ),
+                      tags$svg(class = "graph-canvas-annotation-layer",
+                        xmlns = "http://www.w3.org/2000/svg", preserveAspectRatio = "none",
+                        viewBox = sprintf("0 0 %d %d", as.integer(round(initial_plot_width_px)),
+                          as.integer(round(initial_plot_height_px))),
+                        `data-annotation-geometry` = figure_annotation_geometry_json)
+                    )
+                  )
+                )
               )
-            )
+            ),
+            shiny::uiOutput("graph_compare_peers", class = "graph-compare-peers")
           )
         ),
         annotationPaletteUI()

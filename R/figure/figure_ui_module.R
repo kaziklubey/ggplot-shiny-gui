@@ -433,6 +433,11 @@ annotationPaletteUI <- function() {
   )
 }
 
+plot_view_zoom_choices <- function() {
+  c("50%"="0.50", "75%"="0.75", "100%"="1.00", "125%"="1.25",
+    "150%"="1.50", "175%"="1.75", "200%"="2.00")
+}
+
 figurePreviewWorkflowUI <- function() {
   div(
     class = "figure-preview-section",
@@ -445,7 +450,7 @@ figurePreviewWorkflowUI <- function() {
         tags$span("表示倍率"),
         selectInput(
           "figure_view_zoom", NULL,
-          choices = c("50%"="0.50", "75%"="0.75", "100%"="1.00", "125%"="1.25", "150%"="1.50", "175%"="1.75", "200%"="2.00"),
+          choices = plot_view_zoom_choices(),
           selected = "1.00", width = "92px"
         )
       ),

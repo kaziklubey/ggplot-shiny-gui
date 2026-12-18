@@ -52,7 +52,6 @@
     figure_requested_autofit_policy("live")
     figure_autofit_revision(0L)
     figure_geometry_revision(0L)
-    figure_reorder_undo(NULL)
     figure_requested_free_padding(24)
     figure_requested_external_assets(list())
     figure_annotations(list())

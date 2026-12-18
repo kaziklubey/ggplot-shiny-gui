@@ -616,7 +616,6 @@
           class="figure-inline-controls figure-layout-reorder-actions",
           actionButton("figure_shift_to", "挿入してShift", class="btn-sm btn-default"),
           actionButton("figure_swap_with", "⇄ Swap", class="btn-sm btn-default"),
-          actionButton("figure_reorder_undo", "直前を戻す", class="btn-sm btn-default"),
           actionButton("figure_reorder_reset", "並びを初期順へ", class="btn-sm btn-warning")
         )
       ),
@@ -902,9 +901,6 @@
     pos <- figure_layout_key_position(new_state, new_key)
     new_row <- if (is.finite(pos$row)) as.integer(pos$row) else old_row
 
-    figure_reorder_undo(list(
-      layout=old, selected_key=old_key, selected_graph=old_id, selected_row=old_row, action=action
-    ))
     figure_layout_state(new_state)
     figure_selected_panel_key(new_key)
     figure_selected_graph(new_id)
@@ -971,28 +967,6 @@
     if (commit_figure_reorder(tr, "reset-graph-order")) {
       showNotification("Graph/Assetを元のGraph順へ並べ直しました。", type="message", duration=2)
     }
-  }, ignoreInit=TRUE)
-
-  observeEvent(input$figure_reorder_undo, {
-    prev <- isolate(figure_reorder_undo())
-    if (is.null(prev) || !is.list(prev$layout)) {
-      showNotification("戻せる並べ替えはありません。", type="message", duration=2)
-      return()
-    }
-    restored <- figure_reindex_layout(prev$layout)
-    key <- as.character(prev$selected_key %||% "")
-    id <- as.character(prev$selected_graph %||% figure_layout_source_at_key(restored, key))
-    row <- suppressWarnings(as.integer(prev$selected_row %||% figure_layout_key_position(restored, key)$row %||% 1L)[1])
-    if (!is.finite(row) || row < 1L) row <- 1L
-    figure_layout_state(restored)
-    figure_selected_panel_key(key)
-    figure_selected_graph(id)
-    figure_selected_row(row)
-    figure_reorder_undo(NULL)
-    sync_figure_inspector()
-    bump_figure_layout_ui()
-    diag_log("FIGURE-REORDER", paste0("action=undo previous=", prev$action %||% "", " selected_key=", key), id=if (nzchar(id)) id else NULL)
-    verify_figure_reorder_after_flush(restored, key, id, "undo")
   }, ignoreInit=TRUE)
 
   observeEvent(input$figure_bulk_panel_label_apply, {

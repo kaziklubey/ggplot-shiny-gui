@@ -2036,3 +2036,20 @@ graphUI <- function(id, initial_state = NULL, cached_svg = NULL, cached_label = 
       )
   )
 }
+
+graph_compare_toolbar_ui <- function() {
+  zoom <- plot_view_zoom_choices()
+  div(class = "graph-compare-toolbar",
+      tags$label(class = "graph-view-zoom-label", "表示倍率",
+        tags$select(id = "graph_view_zoom", class = "form-control input-sm",
+          lapply(seq_along(zoom), function(i)
+            tags$option(value = unname(zoom[i]), selected = if (zoom[i] == "1.00") NA else NULL,
+              names(zoom)[i])))),
+      tags$details(id = "graph_compare_controls",
+        tags$summary(class = "btn btn-default btn-sm", "グラフを並べる",
+          shiny::textOutput("graph_compare_count", inline = TRUE),
+          tags$span(class = "graph-compare-chevron", `aria-hidden` = "true", "▾")),
+        tags$div(class = "graph-compare-menu",
+          shiny::uiOutput("graph_compare_setup"))),
+      shiny::uiOutput("graph_compare_status", class = "graph-compare-status"))
+}

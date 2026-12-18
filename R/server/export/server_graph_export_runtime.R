@@ -124,13 +124,15 @@
     td <- tempfile("ggplot_export_")
     dir.create(td, recursive = TRUE)
 
+    on.exit(unlink(td, recursive = TRUE), add = TRUE)
+    suffix <- app_export_image_suffix(format)
     files <- character(0)
     for (i in seq_along(ids)) {
       id <- ids[[i]]
       nm <- meta$name[match(id, meta$id)]
       fp <- file.path(
         td,
-        sprintf("%02d_%s.%s", i, safe_name(nm, id), ext)
+        sprintf("%02d_%s%s.%s", i, safe_name(nm, id), suffix, ext)
       )
       write_one_graph(fp, id, format)
       files <- c(files, fp)
@@ -152,14 +154,15 @@
     meta <- isolate(graph_meta())
     ext <- switch(fmt, png = "png", pdf = "pdf", svg = "svg", pptx = "pptx", "svg")
 
+    suffix <- app_export_image_suffix(fmt)
     if (length(ids) == 1L) {
       nm <- meta$name[match(ids, meta$id)]
-      return(paste0(safe_name(nm, "Graph"), ".", ext))
+      return(paste0(safe_name(nm, "Graph"), suffix, ".", ext))
     }
 
     paste0(
       safe_name(input$project_name, "Project"),
-      "_", toupper(ext), ".zip"
+      "_", toupper(ext), suffix, ".zip"
     )
   }
 

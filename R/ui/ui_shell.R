@@ -8,6 +8,7 @@ tags$head(
       tags$script(src = paste0("startup_lifecycle.js?v=", utils::URLencode(APP_ASSET_VERSION, reserved = TRUE))),
       tags$script(src = paste0("project_display_lifecycle.js?v=", utils::URLencode(APP_ASSET_VERSION, reserved = TRUE))),
       tags$script(src = paste0("app_client.js?v=", utils::URLencode(APP_ASSET_VERSION, reserved = TRUE))),
+      tags$script(src = paste0("editor_history.js?v=", utils::URLencode(APP_ASSET_VERSION, reserved = TRUE))),
       tags$script(src = paste0("figure_annotation.js?v=", utils::URLencode(APP_ASSET_VERSION, reserved = TRUE))),
       tags$script(src = paste0("data_document.js?v=", utils::URLencode(APP_ASSET_VERSION, reserved = TRUE))),
       tags$script(src = paste0("graph_settings_popout.js?v=", utils::URLencode(APP_ASSET_VERSION, reserved = TRUE)))
@@ -115,6 +116,11 @@ project_manager_ui <- function() {
         actionButton("project_palette_manage", "Projectの色", class = "btn-default",
                      title = "Projectの色を確認・読み込み・書き出し")
       ),
+      tags$button(
+        id = "open_project_window_all", type = "button", class = "btn btn-default",
+        title = "今のProjectはそのままに、このアプリを別のウィンドウで開きます。",
+        "アプリを別窓で開く ↗"
+      ),
       div(
         class = "btn-group project-menu",
         tags$button(type = "button", class = "btn btn-default dropdown-toggle",
@@ -122,10 +128,6 @@ project_manager_ui <- function() {
                     `aria-expanded` = "false", `aria-label` = "その他のProject操作",
                     "⋯ ", tags$span(class = "caret")),
         tags$ul(class = "dropdown-menu dropdown-menu-right",
-          tags$li(tags$a(id = "open_project_window_all", href = "#",
-                         title = "現在のProjectを残したまま独立したウィンドウを開きます。",
-                         "別ウィンドウを開く ↗")),
-          tags$li(role = "separator", class = "divider"),
           tags$li(actionLink("close_project_all", "閉じる",
                              title = "現在のProjectを閉じます。未保存の変更は失われます。"))
         )
@@ -133,6 +135,12 @@ project_manager_ui <- function() {
       div(
         class = "project-save-note",
         tags$small(id = "project-save-destination-status", class = "text-muted", ""),
+        if (!project_recovery_local()) tags$small(
+          class = "text-muted",
+          "Web版では復旧用の下書きは保存されません。",
+          tags$a(href = "https://github.com/kaziklubey/ggplot-shiny-gui",
+                 target = "_blank", rel = "noopener noreferrer", "ローカル版（GitHub）")
+        ),
         tags$details(class = "project-save-options",
           tags$summary("保存先の設定"),
           div(class = "remember-save-destination",
@@ -142,6 +150,13 @@ project_manager_ui <- function() {
             "対応ブラウザではProjectごとに上書き保存先を記憶します。Project名を変えても保存先は維持されます。ファイルを移動・削除した場合や権限が失われた場合は、次回の保存先を選び直します。")
         )
       )
+    ),
+
+    div(class = "top-row editor-history-toolbar", role = "group", `aria-label` = "編集履歴",
+      tags$button(id = "history_undo", type = "button", disabled = "disabled",
+        class = "btn btn-default btn-sm", title = "元に戻す (Ctrl+Z / ⌘Z)", "元に戻す"),
+      tags$button(id = "history_redo", type = "button", disabled = "disabled",
+        class = "btn btn-default btn-sm", title = "やり直す (Ctrl+Y / ⌘⇧Z)", "やり直す")
     ),
 
     # Graph
@@ -363,7 +378,7 @@ tabsetPanel(
           id = "graph_panels",
           # one persistent Editor DOM and one persistent live plot output.
           # Graph switching changes canonical values in this same Editor; there
-          # is no separate cached/browser preview surface.
+          # is no peer preview involved in activating the editor.
           div(
             id = "panel_graph_editor_single",
             class = "graph-module-panel graph-single-editor-panel",
