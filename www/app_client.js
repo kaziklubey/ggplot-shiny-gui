@@ -3699,7 +3699,7 @@ Shiny.addCustomMessageHandler('refresh-visible-graph-ui', function(msg) {
     var fmt = (document.querySelector(figure ? '#figure_export_format' : '#top_export_format')?.value || 'svg');
     if (!['svg','svg_office','png','pdf','pptx'].includes(fmt)) return null;
     var ext = fmt === 'svg_office' ? 'svg' : fmt;
-    var stamp = fmt === 'pptx' ? '' : '_' + exportStamp();
+    var stamp = '_' + exportStamp();
     if (figure) {
       var suffix = fmt === 'pptx' ? '_Figure_Editable' : fmt === 'svg_office' ? '_Figure_PowerPoint' : '_Figure';
       return {ext:ext, format:fmt, name:project + suffix + stamp + '.' + ext};
