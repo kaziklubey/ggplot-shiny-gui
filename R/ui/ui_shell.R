@@ -7,7 +7,7 @@ tags$head(
       tags$link(rel = "stylesheet", type = "text/css", href = paste0("app_styles.css?v=", utils::URLencode(APP_ASSET_VERSION, reserved = TRUE))),
       tags$script(src = paste0("startup_lifecycle.js?v=", utils::URLencode(APP_ASSET_VERSION, reserved = TRUE))),
       tags$script(src = paste0("project_display_lifecycle.js?v=", utils::URLencode(APP_ASSET_VERSION, reserved = TRUE))),
-      tags$script(src = paste0("app_client.js?v=", utils::URLencode(APP_ASSET_VERSION, reserved = TRUE))),
+      tags$script(src = paste0("app_client.js?v=", utils::URLencode(APP_ASSET_VERSION, reserved = TRUE), "-pptxstamp1")),
       tags$script(src = paste0("editor_history.js?v=", utils::URLencode(APP_ASSET_VERSION, reserved = TRUE))),
       tags$script(src = paste0("figure_annotation.js?v=", utils::URLencode(APP_ASSET_VERSION, reserved = TRUE))),
       tags$script(src = paste0("data_document.js?v=", utils::URLencode(APP_ASSET_VERSION, reserved = TRUE))),

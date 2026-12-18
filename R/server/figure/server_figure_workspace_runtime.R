@@ -1868,7 +1868,7 @@
       } else {
         "_Figure"
       }
-      paste0(safe_name(input$project_name, "Project"), suffix, app_export_image_suffix(fmt), ".", ext)
+      paste0(safe_name(input$project_name, "Project"), suffix, app_export_file_suffix(fmt), ".", ext)
     },
     content = function(file) {
       fmt <- isolate(input$figure_export_format %||% "png")

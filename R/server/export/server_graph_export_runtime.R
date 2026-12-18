@@ -125,7 +125,7 @@
     dir.create(td, recursive = TRUE)
 
     on.exit(unlink(td, recursive = TRUE), add = TRUE)
-    suffix <- app_export_image_suffix(format)
+    suffix <- app_export_file_suffix(format)
     files <- character(0)
     for (i in seq_along(ids)) {
       id <- ids[[i]]
@@ -154,7 +154,7 @@
     meta <- isolate(graph_meta())
     ext <- switch(fmt, png = "png", pdf = "pdf", svg = "svg", pptx = "pptx", "svg")
 
-    suffix <- app_export_image_suffix(fmt)
+    suffix <- app_export_file_suffix(fmt)
     if (length(ids) == 1L) {
       nm <- meta$name[match(ids, meta$id)]
       return(paste0(safe_name(nm, "Graph"), suffix, ".", ext))

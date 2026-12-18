@@ -74,8 +74,8 @@
     format(Sys.time() + offset * 60, "%Y-%m-%d_%H%M%S", tz = "UTC")
   }
 
-  app_export_image_suffix <- function(format, stamp = app_export_stamp()) {
-    if (format %in% c("png", "svg", "svg_office", "pdf")) paste0("_", stamp) else ""
+  app_export_file_suffix <- function(format, stamp = app_export_stamp()) {
+    if (format %in% c("png", "svg", "svg_office", "pdf", "pptx")) paste0("_", stamp) else ""
   }
 
   observeEvent(input$project_export_browser_error, {
