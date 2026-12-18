@@ -1,6 +1,6 @@
 # Application identity and non-reactive configuration.
-APP_VERSION <- "v4.30"
-APP_ASSET_VERSION <- "v4.30"
+APP_VERSION <- "v4.40"
+APP_ASSET_VERSION <- "v4.40"
 
 PROJECT_REMEMBER_SAVE_DESTINATION_DEFAULT <- TRUE
 

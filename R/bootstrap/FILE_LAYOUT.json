@@ -84,6 +84,7 @@
   "server_graph_selection_runtime.R": "R/server/graph/server_graph_selection_runtime.R",
   "server_graph_workspace_runtime.R": "R/server/graph/server_graph_workspace_runtime.R",
   "server_graph_settings_manager_runtime.R": "R/server/graph/settings/server_graph_settings_manager_runtime.R",
+  "server_graph_compare_runtime.R": "R/server/graph/server_graph_compare_runtime.R",
   "server_graph_settings_batch_runtime.R": "R/server/graph/settings/server_graph_settings_batch_runtime.R",
   "server_graph_browser_patch_poc_runtime.R": "R/server/graph/server_graph_browser_patch_poc_runtime.R",
   "server_graph_settings_value_runtime.R": "R/server/graph/settings/server_graph_settings_value_runtime.R",
