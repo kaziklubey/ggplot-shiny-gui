@@ -524,10 +524,12 @@ graphServer <- function(id, diag_log = NULL, ui_preseeded = FALSE, on_state_chan
     },
 
     render_revision = reactive({ as.integer(plot_render_revision()) }),
-    # Figure persistent-editor replay releases exactly one semantic RenderState
-    # after browser-direct hydration. This prevents the controls-only editor
-    # from leaving an intermediate plot from the previous Figure-owned state.
-    release_render_state = function(state, reason = "explicit-release") {
+    # Figure live edits can attach and release the same committed state before
+    # the caller captures the plot. Replay and Full Graph callers already
+    # accepted their attachment and can release it without replacing the seed.
+    release_render_state = function(state, reason = "explicit-release", attach_state = FALSE) {
+      if (!is.list(state) || !graph_activation_current()) return(invisible(FALSE))
+      if (isTRUE(attach_state)) attached_state_seed(state)
       graph_release_render_revision(state, reason = reason)
     },
     rendered_state = reactive({ last_render_state() }),

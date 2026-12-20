@@ -26,6 +26,8 @@ graph_snapshot_input_defaults <- function() {
     external_ymin_col = "", external_ymax_col = "",
     xlab = "", ylab = "", title = "", ymin = "", ymax = "",
     x_title_visibility = "auto", x_tick_labels_show = TRUE, x_tick_angle = 0,
+    x_axis_title_size = 0, x_axis_tick_size = 0,
+    y_axis_title_size = 0, y_axis_tick_size = 0,
     # Palette selectors are editor-operation state: choosing one does not alter
     # the plot until the corresponding Apply action materializes colours into
     # the canonical style trees. Keep their UI defaults in the same input

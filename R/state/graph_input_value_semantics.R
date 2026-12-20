@@ -38,6 +38,7 @@ graph_normalize_browser_input_value <- function(key, value, previous = NULL) {
   if (is.numeric(template) || is.numeric(previous)) {
     z <- suppressWarnings(as.numeric(value %||% NA_real_)[[1]])
     if (!is.finite(z)) return(list(ok = FALSE, value = NULL, kind = "numeric"))
+    if (key %in% names(graph_axis_font_elements())) z <- graph_axis_font_size(z)
     return(list(ok = TRUE, value = z, kind = "numeric"))
   }
 

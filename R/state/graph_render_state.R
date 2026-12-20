@@ -157,6 +157,14 @@ graph_render_state <- function(state) {
     title_visible <- graph_x_title_visible(plot_type0, ap$x_title_visibility)
     ap$x_title_visibility <- if (title_visible) "show" else "hide"
     if (!title_visible && is.list(out$labels)) out$labels$xlab <- NULL
+    # 0 inherits the theme. Thus a project saved before axis font controls
+    # has exactly the same RenderState as a newly saved project with defaults.
+    for (key in names(graph_axis_font_elements())) {
+      size <- graph_axis_font_size(ap[[key]])
+      ap[[key]] <- if (size > 0) size else NULL
+    }
+    if (!title_visible) ap$x_axis_title_size <- NULL
+    if (!isTRUE(ap$x_tick_labels_show)) ap$x_axis_tick_size <- NULL
     ap$summary_type <- NULL
     ap$summary_unit <- NULL
     # Palette dropdowns select a future editor operation. The current plot is

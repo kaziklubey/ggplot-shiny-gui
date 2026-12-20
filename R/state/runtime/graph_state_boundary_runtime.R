@@ -110,13 +110,10 @@ install_graph_render_revision_runtime <- function() {
     graph_release_attached_render_target("accepted-canonical")
   }, priority = 110)
 
-  # ordinary live edits are rendered from the already-debounced canonical
-  # commit boundary in graph_state_runtime.R. That boundary updates
-  # attached_state_seed() first, then releases one render revision. Keeping a
-  # second immediate project_settings() observer here would rebuild for every
-  # numeric spinner/color step and could draw from the pre-commit attachment.
-  # Graph/Figure attach transactions remain immediate through the pending-target
-  # observer above.
+  # Full Graph live renders are coalesced in graph_state_runtime.R. Figure
+  # releases ordinary commits in its snapshot publication boundary; replay
+  # still releases separately after browser hydration. Do not install another
+  # live-render observer here.
 
   invisible(TRUE)
 }

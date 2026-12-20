@@ -136,6 +136,9 @@
         facet_spacing_x = graph_appearance_value("facet_spacing_x", input$facet_spacing_x)
       )
     )
+    for (key in names(graph_axis_font_elements())) {
+      cfg$appearance[[key]] <- graph_axis_font_size(graph_appearance_value(key, input[[key]]))
+    }
     # Capture accepted browser-patched values rather than their stale Shiny
     # input mirrors.
     graph_apply_browser_patch_style_overlay(cfg)
@@ -217,6 +220,9 @@
     }
 
     a <- cfg$appearance
+    for (key in names(graph_axis_font_elements())) {
+      updateNumericInput(session, key, value = graph_axis_font_size(a[[key]]))
+    }
     apply_font_family_state_to_editor(a)
     if (!is.null(a)) {
       if (!is.null(a$series_style_override)) updateCheckboxInput(session, "series_style_override", value = isTRUE(a$series_style_override))

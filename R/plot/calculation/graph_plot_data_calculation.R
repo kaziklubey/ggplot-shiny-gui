@@ -332,6 +332,13 @@ compute_theme_object <- function() {
       legend.text = legend_text_element,
       strip.text = element_text(family = fam)
     )
+    # Only explicit axis sizes override the theme. Unset sizes inherit the
+    # base font, and the existing visibility/angle rules still apply later.
+    axis_elements <- graph_axis_font_elements()
+    for (key in names(axis_elements)) {
+      size <- graph_axis_font_size(graph_appearance_value(key, input[[key]]))
+      if (size > 0) theme_bits[[axis_elements[[key]]]] <- element_text(size = size)
+    }
     # -1 keeps ggplot2's theme-native spacing exactly unchanged. Non-negative
     # values explicitly control the gap between legend keys/items.
     if (legend_item_spacing >= 0) {

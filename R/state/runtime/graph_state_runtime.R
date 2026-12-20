@@ -157,9 +157,10 @@
     )
   }, priority = 170)
 
-  # Only rendering is debounced. Saving canonical state belongs to the edit
-  # observer above, so Graph selection never has to rescue an unsaved snapshot.
-  observe({
+  # The Full Graph Editor debounces only drawing. The Figure Editor commits
+  # its plot and shared preview/export snapshot in its on_state_change
+  # callback, before another Panel can take over the editor.
+  if (graph_editor_profile_has(editor_profile, "full_shell")) observe({
     candidate <- project_settings_for_commit()
     if (!graph_commit_candidate_current(candidate,
         isolate(graph_state_replay_generation()), isolate(graph_state_replay_active()))) return()

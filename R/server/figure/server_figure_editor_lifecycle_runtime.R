@@ -104,7 +104,15 @@ show_figure_editor_wrapper <- function(id = "") {
     store_figure_edit_state(id, state_now, reason = reason)
 
     if (isTRUE(render_changed)) {
-      snapshot_ready_figure_editor(id, state_now)
+      # This is the only live Figure render/publication boundary, also used
+      # before detaching an edited Panel. figure_components() builds lazily,
+      # so release the exact accepted state before asking it for the plot.
+      # Preview and export are then published together by the same snapshot.
+      mod <- figure_editor_module(id)
+      if (!is.null(mod) && is.function(mod$release_render_state)) {
+        mod$release_render_state(state_now, reason = reason, attach_state = TRUE)
+        snapshot_ready_figure_editor(id, state_now)
+      }
     } else {
       diag_log(
         "FIGURE-EDIT-STATE",

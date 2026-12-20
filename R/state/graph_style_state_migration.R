@@ -89,6 +89,16 @@ graph_style_canonical_base_size <- function(x, default = 13) {
   as.numeric(z[[1]])
 }
 
+graph_axis_font_elements <- function() {
+  c(x_axis_title_size = "axis.title.x", x_axis_tick_size = "axis.text.x",
+    y_axis_title_size = "axis.title.y", y_axis_tick_size = "axis.text.y")
+}
+
+graph_axis_font_size <- function(value) {
+  size <- suppressWarnings(as.numeric(graph_state_scalar(value, 0))[1])
+  if (is.finite(size) && size > 0) size else 0
+}
+
 # Persistence boundary only. Live editors already produce these scalar leaves;
 # imported JSON/R lists must acquire the same representation before Registry
 # acceptance, rather than making replay own a second canonicalization pass.
@@ -152,6 +162,9 @@ graph_style_migrate_v6 <- function(style) {
   ap$summary_unit <- NULL
 
   ap$base_size <- graph_style_canonical_base_size(ap$base_size, 13)
+  for (key in names(graph_axis_font_elements())) {
+    ap[[key]] <- graph_axis_font_size(ap[[key]])
+  }
   ap$x_title_visibility <- graph_x_title_visibility_normalize(ap$x_title_visibility)
   # Before the caption had its own control, the old mark checkbox also
   # controlled the caption. Migrate this preference once, then discard it.
