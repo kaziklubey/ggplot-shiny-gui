@@ -37,8 +37,6 @@ R/Shinyを使った、論文用Graphと複数パネルFigureの編集アプリ�
 | `R/`, `www/` | アプリ実装（GraphState、Figure、描画、ブラウザ処理） |
 | `global.R`, `server.R`, `ui.R` | Shiny起動の入口 |
 | `run.R`, `run.bat`, `check_update.ps1`, `req.txt` | ローカル起動・必要パッケージ・更新確認 |
-| `tests/` | 静的・JavaScript・R回帰テスト（今後の改修用に保持） |
-| `docs/ARCHITECTURE.md`, `docs/RELEASE_CHECKLIST.md` | 設計上の不変条件・公開前の確認項目 |
 | `anovakun_489*.txt` | Statisticsの一部に必要なANOVA-kunリソース |
 
 ## テスト
