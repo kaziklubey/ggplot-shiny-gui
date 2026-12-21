@@ -2483,6 +2483,46 @@ function ggplotGuiFigureSelectLayoutRow(row) {
 }
 window.ggplotGuiFigureSelectLayoutRow = ggplotGuiFigureSelectLayoutRow;
 
+$(document).on('click', '.figure-inset-open', function() {
+  $('#figure_workbench_tab a[data-value="adjust"]').tab('show');
+  var selected = document.querySelector('#figure_drawer_mode input[value="selected"]');
+  if (selected && !selected.checked) selected.click();
+  var section = document.querySelector('.figure-overlay-section');
+  var drawer = document.querySelector('.figure-selected-drawer-pane');
+  if (!section || !drawer) return;
+  var cell = document.querySelector('.figure-grid-cell.selected[data-figure-id]');
+  var owner = cell ? cell.dataset.figureId : '';
+  section.open = true;
+  function openInset() {
+    var panel = drawer.querySelector('#figure_panel_detail .figure-inspector-grid');
+    var overlay = section.querySelector('#figure_overlay_detail .figure-inspector-grid');
+    if (!panel || !overlay || (owner && overlay.dataset.inspectorOwner !== owner) ||
+        panel.dataset.inspectorOwner !== overlay.dataset.inspectorOwner ||
+        panel.dataset.inspectorGeneration !== overlay.dataset.inspectorGeneration) return false;
+    var inset = overlay.querySelector('details[data-figure-fold-key="inset"]');
+    if (!inset) return false;
+    inset.open = true;
+    var body = section.querySelector('.figure-config-body');
+    if (body) body.inert = false;
+    inset.querySelector('summary').focus();
+    return true;
+  }
+  if (!openInset()) {
+    var body = section.querySelector('.figure-config-body');
+    if (body) body.inert = true;
+    var watch = new MutationObserver(function() {
+      if (openInset()) finish();
+    });
+    function finish() {
+      watch.disconnect();
+      clearTimeout(expiry);
+      if (body) body.inert = false;
+    }
+    watch.observe(drawer, {childList: true, subtree: true});
+    var expiry = setTimeout(finish, 8000);
+  }
+});
+
 // Figure Inspector subgroups use native <details>/<summary>, matching the
 // other working Figure drawers. The browser owns open/close immediately; R
 // receives only presentation state so renderUI replacement can restore it.
