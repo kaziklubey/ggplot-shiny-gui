@@ -479,7 +479,7 @@ figure_build_inset_layer_ui <- function(rect, sp, ov, inset_svg = NULL, inset_as
       HTML(figure_svg_viewport_text(inset_svg))
     )
   } else {
-    div(class = "figure-inset-placeholder", paste0("Inset: ", inset$source_id))
+    div(class = "figure-inset-placeholder", "Insetのプレビュー未生成")
   }
 
   div(
@@ -499,8 +499,8 @@ figure_build_inset_layer_ui <- function(rect, sp, ov, inset_svg = NULL, inset_as
     inset_content,
     div(
       class = "figure-inset-resize-handle",
-      `aria-label` = "Resize inset",
-      style = "position:absolute;right:0;bottom:0;width:14px;height:14px;z-index:3;pointer-events:auto;touch-action:none;cursor:nwse-resize;"
+      `aria-label` = "Insetのサイズを変更",
+      style = "position:absolute;right:0;bottom:0;width:24px;height:24px;z-index:3;pointer-events:auto;touch-action:none;cursor:nwse-resize;"
     )
   )
 }

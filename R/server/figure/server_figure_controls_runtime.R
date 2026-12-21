@@ -1240,6 +1240,19 @@
     build_figure_override_ui("overlay")
   })
 
+  request_inset_for_committed_source <- function(owner_id, previous, inset) {
+    source_id <- as.character(inset$source_id %||% "")[1]
+    if (!isTRUE(inset$enabled) || !nzchar(source_id)) return(invisible(NULL))
+    if (isTRUE(previous$enabled) &&
+        identical(as.character(previous$source_id %||% "")[1], source_id)) return(invisible(NULL))
+    if (identical(inset$source_type, "external_asset") || !cache_has(source_id)) return(invisible(NULL))
+    existing <- isolate(figure_inset_preview_cache())[[owner_id]]
+    if (is.list(existing) && isTRUE(valid_graph_preview_record(existing)) &&
+        identical(as.character(existing$source_id %||% "")[1], source_id)) return(invisible(NULL))
+    if (isTRUE(figure_source_snapshot_target_pending(source_id, "inset", owner_id))) return(invisible(NULL))
+    request_figure_inset_snapshot(owner_id, source_id, reason = "figure-inset-initial-source")
+  }
+
   send_figure_label_overlay_update <- function(id, ov) {
     if (!nzchar(as.character(id %||% "")) || is.null(ov)) return(invisible(NULL))
     session$sendCustomMessage(
@@ -1521,6 +1534,7 @@
     # than first showing the persisted SVG under new geometry.
     bump_figure_commit_edit_revisions(id, old, drafts[[id]])
     figure_override_drafts(drafts)
+    request_inset_for_committed_source(id, old$inset, inset)
     if (!isTRUE(hold_display)) {
       if (cls %in% c("GRAPH_GEOMETRY", "FIGURE_GEOMETRY")) {
         figure_geometry_revision(isolate(figure_geometry_revision()) + 1L)
@@ -1597,46 +1611,6 @@
   observeEvent(figure_inset_y_commit(), { capture_current_figure_override("none", "y") }, ignoreInit = TRUE)
   observeEvent(figure_inset_width_commit(), { capture_current_figure_override("none", "width") }, ignoreInit = TRUE)
   observeEvent(figure_inset_height_commit(), { capture_current_figure_override("none", "height") }, ignoreInit = TRUE)
-
-  # the first explicit Inset enable/source selection should be
-  # immediately visible without requiring a second refresh click. Freeze one
-  # direct-state snapshot only when the user changes these controls and no
-  # Figure-owned Inset snapshot exists yet. Later Graph edits remain snapshot-
-  # based and require the explicit refresh action, as before.
-  observeEvent(
-    list(input$figure_inset_enabled, input$figure_inset_source),
-    {
-      if (isTRUE(isolate(figure_drag_syncing())) || isTRUE(isolate(figure_inspector_syncing()))) return()
-      if (!isTRUE(isolate(input$figure_inset_enabled))) return()
-
-      owner_id <- as.character(isolate(figure_selected_graph() %||% ""))[1]
-      source_id <- as.character(isolate(input$figure_inset_source %||% ""))[1]
-      if (!nzchar(owner_id) || !nzchar(source_id)) return()
-
-      ext <- isolate(figure_external_assets())
-      if (source_id %in% names(ext %||% list())) return()
-      if (!cache_has(source_id)) return()
-
-      existing <- isolate(figure_inset_preview_cache())[[owner_id]]
-      if (is.list(existing) && isTRUE(valid_graph_preview_record(existing)) &&
-          identical(as.character(existing$source_id %||% "")[1], source_id)) return()
-      if (isTRUE(figure_source_snapshot_target_pending(source_id, "inset", owner_id))) return()
-
-      revision <- request_figure_inset_snapshot(
-        owner_id, source_id, reason = "figure-inset-initial-source"
-      )
-      if (is.numeric(revision) && length(revision) == 1L && is.finite(revision)) {
-        diag_log(
-          "FIGURE-INSET",
-          paste0("initial source queued direct state revision=", as.integer(revision),
-                 " owner=", owner_id),
-          id = source_id
-        )
-      }
-    },
-    ignoreInit = TRUE,
-    priority = -10
-  )
 
   observeEvent(input$figure_override_reset, {
     id <- as.character(isolate(figure_selected_graph() %||% ""))

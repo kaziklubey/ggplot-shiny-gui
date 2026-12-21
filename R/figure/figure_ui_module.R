@@ -444,6 +444,7 @@ figurePreviewWorkflowUI <- function() {
     div(
       class = "figure-preview-toolbar",
       tags$strong("Preview"),
+      tags$button(type = "button", class = "btn btn-sm btn-default figure-inset-open", "Insetを追加・編集"),
       tags$span("Panelクリックは選択のみ。編集は左の「Figure調整」から開始します。FreeではPanel/Label/Legend/Insetをドラッグできます。"),
       span(
         class = "figure-preview-zoom-control",
@@ -566,9 +567,9 @@ figureOverrideDetailUI <- function(id, ov, source_choices = character(0), is_ext
       )
     ),
     fold_group("inset", "Inset", TRUE,
-      checkboxInput("figure_inset_enabled", "Insetを有効化", value = isTRUE(ov$inset$enabled)),
-      tags$p(class = "help-block", "owner Graph基準の自由配置です。ドラッグで移動、右下ハンドルで拡大縮小できます。Panel外にも配置できます。"),
-      selectInput("figure_inset_source", "Inset source", choices = c("未選択" = "", source_choices), selected = ov$inset$source_id %||% "", width = "190px"),
+      checkboxInput("figure_inset_enabled", "このパネルにInsetを表示", value = isTRUE(ov$inset$enabled)),
+      tags$p(class = "help-block", "選んだパネルを基準に配置します。重ねたグラフはドラッグで移動し、右下をつかんで大きさを変えられます。"),
+      selectInput("figure_inset_source", "Insetに使うグラフ・画像", choices = c("未選択" = "", source_choices), selected = ov$inset$source_id %||% "", width = "190px"),
       actionButton("figure_inset_refresh", "InsetをGraphから更新", class = "btn-sm btn-default"),
       tags$p(class = "help-block", "Graphタブ側の変更は自動反映されません。このボタンを押した時点のGraphをInsetへ取り込みます。"),
       div(class = "figure-inline-controls",
@@ -596,6 +597,7 @@ figureOverrideDetailUI <- function(id, ov, source_choices = character(0), is_ext
   tagList(
     if (section %in% c("all", "panel")) div(style = "display:none;", textInput("figure_inspector_graph_id", NULL, value = id)),
     if (section %in% c("all", "panel")) div(style = "display:none;", textInput("figure_inspector_sync_generation", NULL, value = as.character(sync_generation %||% 0L))),
-    div(class = "figure-inspector-grid", groups)
+    div(class = "figure-inspector-grid", `data-inspector-owner` = id,
+        `data-inspector-generation` = as.character(sync_generation %||% 0L), groups)
   )
 }
