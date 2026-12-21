@@ -524,7 +524,7 @@ figureOverrideDetailUI <- function(id, ov, source_choices = character(0), is_ext
       radioButtons("figure_label_mode", "配置", choices = c("整列" = "align", "自由配置" = "free"), selected = ov$label_mode %||% "align", inline = TRUE),
       conditionalPanel(
         condition = "input.figure_label_mode == 'align'",
-        selectInput("figure_label_anchor", "基準位置", choices = c("Plot panel左端（推奨）" = "panel", "Graph左端" = "plot_left", "セル左端" = "cell_left"), selected = ov$label_anchor %||% "panel", width = "180px"),
+        selectInput("figure_label_anchor", "基準位置", choices = c("Plot panel左端" = "panel", "Graph左端" = "plot_left", "セル左端" = "cell_left"), selected = ov$label_anchor %||% "panel", width = "180px"),
         div(class = "figure-inline-controls",
             numericInput("figure_label_x_offset", "X微調整", value = ov$label_x_offset %||% 0, step = 1, width = "105px"),
             numericInput("figure_label_y_offset", "Y微調整", value = ov$label_y_offset %||% 0, step = 1, width = "105px"))

@@ -2,12 +2,14 @@
 # differential audit hardening for Figure state ownership / commit / geometry.
 # remains the golden/stable baseline.
 
+# New slots use the Graph edge. Reindexing keeps the historical Plot panel
+# fallback for previously saved cells without an explicit anchor.
 figure_make_cell <- function(row, col, id = "", width = 1, source_type = "internal_graph", source_id = NULL,
                              graph_width = NA_real_, graph_height = NA_real_,
                              free_x = NA_real_, free_y = NA_real_, free_width = NA_real_, free_height = NA_real_,
                              z_index = NA_real_, panel_label = "", panel_label_auto = TRUE,
                              label_size = 18, top_gutter = 32,
-                             label_mode = "align", label_anchor = "panel",
+                             label_mode = "align", label_anchor = "plot_left",
                              label_x_offset = 0, label_y_offset = 0,
                              label_x = 0.06, label_y = 0.02) {
   sid <- as.character(source_id %||% id %||% "")[1]
