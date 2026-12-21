@@ -165,6 +165,9 @@ graph_render_state <- function(state) {
     }
     if (!title_visible) ap$x_axis_title_size <- NULL
     if (!isTRUE(ap$x_tick_labels_show)) ap$x_axis_tick_size <- NULL
+    facet_columns <- graph_facet_columns_normalize(ap$facet_columns)
+    facet_var <- graph_state_scalar(mp0$facet, "")
+    ap$facet_columns <- if (nzchar(facet_var) && nzchar(facet_columns)) facet_columns else NULL
     ap$summary_type <- NULL
     ap$summary_unit <- NULL
     # Palette dropdowns select a future editor operation. The current plot is

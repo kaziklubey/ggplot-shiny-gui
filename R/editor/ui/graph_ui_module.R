@@ -305,6 +305,10 @@ graphUI <- function(id, initial_state = NULL, cached_svg = NULL, cached_label = 
   tableOutput <- ui_bindings$tableOutput
   verbatimTextOutput <- ui_bindings$verbatimTextOutput
   colourInput <- ui_bindings$colourInput
+  axis_font_input <- function(id, kind) {
+    numericInput(id, paste0(kind, "の文字サイズ（pt、0＝自動）"),
+      value = 0, min = 0, step = 0.5)
+  }
   # Reuse the existing colourpicker input binding; the palette button only
   # dispatches ordinary user input events to that same native control.
   project_colourInput <- function(inputId, label, ...) {
@@ -852,6 +856,11 @@ graphUI <- function(id, initial_state = NULL, cached_svg = NULL, cached_label = 
                 selectInput(
                   "facetvar", "Facet（分割表示）",
                   choices = c("なし" = "")
+                ),
+                conditionalPanel(
+                  condition = "!!input.facetvar",
+                  textInput("facet_columns", "分割表示の列数",
+                    value = "", placeholder = "自動（空欄）", width = "10em")
                 )
               ),
 
@@ -1653,15 +1662,26 @@ graphUI <- function(id, initial_state = NULL, cached_svg = NULL, cached_label = 
                     choices = graph_x_title_visibility_choices(), selected = "auto",
                     selectize = FALSE),
                   textAreaInput("xlab", "X軸タイトル", "", rows = 2, resize = "vertical"),
+                  axis_font_input("x_axis_title_size", "タイトル"),
                   p(class = "help-block", "種類に合わせる：棒・箱ひげは非表示、折れ線・散布図は表示。表示時にタイトル欄が空なら列名を表示します。")
                 ),
-                textAreaInput("ylab", "Y軸タイトル", "", rows = 2, resize = "vertical"),
+                tagList(
+                  textAreaInput("ylab", "Y軸タイトル", "", rows = 2, resize = "vertical"),
+                  axis_font_input("y_axis_title_size", "タイトル"),
+                  axis_font_input("y_axis_tick_size", "目盛ラベル")
+                ),
                 p(class = "help-block", "Enterで改行できます。文字として入力した \\n も改行として扱います。"),
                 textInput("title", "グラフタイトル", ""),
-                checkboxInput(
-                  "x_tick_labels_show",
-                  "X軸の目盛りラベル（群名・数値）を表示",
-                  TRUE
+                tagList(
+                  checkboxInput(
+                    "x_tick_labels_show",
+                    "X軸の目盛りラベル（群名・数値）を表示",
+                    TRUE
+                  ),
+                  conditionalPanel(
+                    condition = "input.x_tick_labels_show",
+                    axis_font_input("x_axis_tick_size", "目盛ラベル")
+                  )
                 ),
                 conditionalPanel(
                   condition = "input.plot_type != 'scatter' && input.x_tick_labels_show",

@@ -1628,8 +1628,16 @@
         flev
       )
 
+      facet_columns <- graph_facet_columns_normalize(
+        graph_appearance_value("facet_columns", input$facet_columns)
+      )
+      # A data filter can leave fewer panels than the requested column count.
+      # Keep the saved preference but avoid rendering trailing empty columns.
+      ncol_facet <- if (!nzchar(facet_columns)) NULL else
+        max(1L, min(as.integer(facet_columns), length(unique(d[[facet]]))))
       p <- p + facet_wrap(
         vars(.data[[facet]]),
+        ncol = ncol_facet,
         labeller = ggplot2::as_labeller(flab)
       )
     }

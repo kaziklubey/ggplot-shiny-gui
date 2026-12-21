@@ -89,6 +89,14 @@ graph_style_canonical_base_size <- function(x, default = 13) {
   as.numeric(z[[1]])
 }
 
+graph_facet_columns_normalize <- function(value) {
+  value <- trimws(as.character(graph_state_scalar(value, "")))
+  value <- chartr("０１２３４５６７８９", "0123456789", value)
+  if (is.na(value) || !grepl("^[0-9]+$", value)) return("")
+  columns <- suppressWarnings(as.integer(value))
+  if (!is.na(columns) && columns > 0L) as.character(columns) else ""
+}
+
 graph_axis_font_elements <- function() {
   c(x_axis_title_size = "axis.title.x", x_axis_tick_size = "axis.text.x",
     y_axis_title_size = "axis.title.y", y_axis_tick_size = "axis.text.y")
@@ -165,6 +173,7 @@ graph_style_migrate_v6 <- function(style) {
   for (key in names(graph_axis_font_elements())) {
     ap[[key]] <- graph_axis_font_size(ap[[key]])
   }
+  ap$facet_columns <- graph_facet_columns_normalize(ap$facet_columns)
   ap$x_title_visibility <- graph_x_title_visibility_normalize(ap$x_title_visibility)
   # Before the caption had its own control, the old mark checkbox also
   # controlled the caption. Migrate this preference once, then discard it.

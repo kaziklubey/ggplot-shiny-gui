@@ -73,7 +73,7 @@ graph_snapshot_input_defaults <- function() {
     legend_individual_title_show = FALSE, legend_individual_title = "",
     legend_wrap_mode = "auto", legend_wrap_count = 2L,
     legend_item_spacing = -1, legend_text_size = 0,
-    legend_key_width = 1.8, facet_spacing_x = 0.12
+    legend_key_width = 1.8, facet_columns = "", facet_spacing_x = 0.12
   )
 }
 

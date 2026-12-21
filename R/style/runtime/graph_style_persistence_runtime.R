@@ -133,6 +133,9 @@
         legend_item_spacing = graph_appearance_value("legend_item_spacing", input$legend_item_spacing) %||% -1,
         legend_text_size = graph_appearance_value("legend_text_size", input$legend_text_size) %||% 0,
         legend_key_width = graph_appearance_value("legend_key_width", input$legend_key_width),
+        facet_columns = graph_facet_columns_normalize(
+          graph_appearance_value("facet_columns", input$facet_columns)
+        ),
         facet_spacing_x = graph_appearance_value("facet_spacing_x", input$facet_spacing_x)
       )
     )
@@ -220,6 +223,7 @@
     }
 
     a <- cfg$appearance
+    updateTextInput(session, "facet_columns", value = graph_facet_columns_normalize(a$facet_columns))
     for (key in names(graph_axis_font_elements())) {
       updateNumericInput(session, key, value = graph_axis_font_size(a[[key]]))
     }

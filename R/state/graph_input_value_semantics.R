@@ -23,6 +23,10 @@ graph_normalize_browser_input_value <- function(key, value, previous = NULL) {
   default <- if (nzchar(key) && key %in% names(defaults)) defaults[[key]] else NULL
   template <- if (!is.null(default)) default else previous
 
+  if (identical(key, "facet_columns")) {
+    return(list(ok = TRUE, value = graph_facet_columns_normalize(value), kind = "character"))
+  }
+
   if (is.logical(template)) {
     return(list(ok = TRUE, value = isTRUE(value), kind = "logical"))
   }
